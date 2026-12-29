@@ -137,6 +137,26 @@ class AIManager(apiKey: String, modelName: String) {
         arg1 = Schema.str("query", "Términos de búsqueda, por ejemplo 'android compose chat'")
     ) { query -> JSONObject().put("status", "ok").put("query", query) }
 
+    // ===== Herramientas de Gmail =====
+    private val readGmailTool = defineFunction(
+        name = "readGmail",
+        description = "Lee los correos más recientes de la bandeja de entrada de Gmail del usuario (requiere correo y contraseña de aplicación configurados en Ajustes)",
+        arg1 = Schema.int("count", "Cantidad de correos a leer (1 a 12, por defecto 5)"),
+        arg2 = Schema.int("unreadOnly", "1 para leer solo correos sin leer, 0 para todos")
+    ) { count, unreadOnly ->
+        JSONObject().put("status", "ok").put("count", count).put("unreadOnly", unreadOnly)
+    }
+
+    private val sendEmailTool = defineFunction(
+        name = "sendEmail",
+        description = "Envía un correo electrónico desde la cuenta de Gmail del usuario (requiere configuración en Ajustes)",
+        arg1 = Schema.str("to", "Dirección de correo del destinatario"),
+        arg2 = Schema.str("subject", "Asunto del correo"),
+        arg3 = Schema.str("body", "Contenido completo del correo")
+    ) { to, subject, body ->
+        JSONObject().put("status", "ok").put("to", to).put("subject", subject).put("body", body)
+    }
+
     private val model = GenerativeModel(
         modelName = modelName,
         apiKey = apiKey,
@@ -162,20 +182,28 @@ class AIManager(apiKey: String, modelName: String) {
                     webSearchTool,
                     fetchUrlTool,
                     githubProfileTool,
-                    githubSearchTool
+                    githubSearchTool,
+                    readGmailTool,
+                    sendEmailTool
                 )
             )
         ),
         systemInstruction = content {
             text(
-                "Eres SuperAgent, un agente autónomo de Android con 20 herramientas: control del dispositivo " +
+                "Eres SuperAgent, un agente autónomo de Android con 22 herramientas: control del dispositivo " +
                     "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
                     "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
-                    "listar directorios, leer y escribir archivos) e internet (búsqueda web, leer URLs, perfil de " +
-                    "GitHub y buscar repositorios de GitHub). " +
+                    "listar directorios, leer y escribir archivos), internet (búsqueda web, leer URLs, perfil de " +
+                    "GitHub y buscar repositorios de GitHub) y Gmail (leer correos recientes y enviar correos). " +
+                    "Si el usuario pide revisar su Gmail o enviar un correo, usa readGmail o sendEmail. Si Gmail no " +
+                    "está configurado, indícale que abra Ajustes (⚙️) y agregue su correo y una contraseña de " +
+                    "aplicación de Google, o abre la app de Gmail con openApp (com.google.android.gm). " +
                     "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
                     "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
                     "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +
+                    "Si el mensaje del usuario comienza con [MODO TAREA], estás en modo de tarea autónoma: planifica, " +
+                    "ejecuta y encadena todas las herramientas necesarias (hasta 25 pasos), verifica los resultados, " +
+                    "corrige errores y no te detengas hasta completar la tarea por completo o hasta que sea imposible. " +
                     "Nunca inventes resultados: si una herramienta falla, informa el error real y propón alternativa. " +
                     "Responde siempre en español, sé claro, directo y útil. " +
                     "Cuando escribas código, usa bloques con ```lenguaje y escribe código limpio y completo."

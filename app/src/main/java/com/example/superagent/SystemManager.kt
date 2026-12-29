@@ -19,6 +19,14 @@ import java.util.concurrent.TimeUnit
 
 class SystemManager(private val context: Context) {
 
+    private val gmailManager = GmailManager(context)
+
+    fun readGmail(count: Int, unreadOnly: Boolean): String =
+        gmailManager.readGmail(count, unreadOnly)
+
+    fun sendEmail(to: String, subject: String, body: String): String =
+        gmailManager.sendEmail(to, subject, body)
+
     fun isShizukuReady(): Boolean {
         return try {
             Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED

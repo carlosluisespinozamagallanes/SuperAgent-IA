@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.superagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "3.1"
+        versionCode = 11
+        versionName = "3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -56,6 +56,8 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
         }
     }
 }
@@ -74,4 +76,7 @@ dependencies {
     implementation(libs.google.gemini)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // Gmail IMAP/SMTP
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
 }

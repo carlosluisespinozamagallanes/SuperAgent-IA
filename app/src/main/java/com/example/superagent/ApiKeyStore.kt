@@ -20,6 +20,18 @@ class ApiKeyStore(context: Context) {
         prefs.edit().putString("model_name", model.trim()).apply()
     }
 
+    fun getGmailEmail(): String = prefs.getString("gmail_email", "").orEmpty()
+
+    fun setGmailEmail(email: String) {
+        prefs.edit().putString("gmail_email", email.trim()).apply()
+    }
+
+    fun getGmailPassword(): String = prefs.getString("gmail_app_password", "").orEmpty()
+
+    fun setGmailPassword(password: String) {
+        prefs.edit().putString("gmail_app_password", password.replace(" ", "").trim()).apply()
+    }
+
     companion object {
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     }

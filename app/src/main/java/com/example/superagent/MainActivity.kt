@@ -66,6 +66,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MAX_CHAIN_STEPS = 8
+private const val MAX_TASK_STEPS = 25
+private const val TASK_PREFIX =
+    "[MODO TAREA] Completa esta tarea de principio a fin de forma autónoma, paso a paso, usando las herramientas necesarias y verificando cada resultado. No te detengas hasta terminarla. Tarea: "
 
 enum class MessageRole { USER, ASSISTANT, TOOL }
 
@@ -101,6 +104,8 @@ class MainActivity : ComponentActivity() {
 fun SuperAgentApp(prefs: ApiKeyStore, chatStore: ChatStore, systemManager: SystemManager) {
     var apiKey by remember { mutableStateOf(prefs.getApiKey()) }
     var modelName by remember { mutableStateOf(prefs.getModel()) }
+    var gmailEmail by remember { mutableStateOf(prefs.getGmailEmail()) }
+    var gmailPassword by remember { mutableStateOf(prefs.getGmailPassword()) }
 
     if (apiKey.isBlank()) {
         ApiKeyScreen(onSave = { key, model ->
@@ -113,13 +118,19 @@ fun SuperAgentApp(prefs: ApiKeyStore, chatStore: ChatStore, systemManager: Syste
         ChatScreen(
             apiKey = apiKey,
             modelName = modelName,
+            gmailEmail = gmailEmail,
+            gmailPassword = gmailPassword,
             chatStore = chatStore,
             systemManager = systemManager,
-            onSaveSettings = { key, model ->
+            onSaveSettings = { key, model, gmail, gmailPass ->
                 prefs.setApiKey(key)
                 prefs.setModel(model)
+                prefs.setGmailEmail(gmail)
+                prefs.setGmailPassword(gmailPass)
                 modelName = model
                 apiKey = key
+                gmailEmail = gmail
+                gmailPassword = gmailPass
             }
         )
     }
@@ -283,9 +294,11 @@ fun FeatureRow(icon: String, title: String, subtitle: String) {
 fun ChatScreen(
     apiKey: String,
     modelName: String,
+    gmailEmail: String,
+    gmailPassword: String,
     chatStore: ChatStore,
     systemManager: SystemManager,
-    onSaveSettings: (String, String) -> Unit
+    onSaveSettings: (String, String, String, String) -> Unit
 ) {
     val aiManager = remember(apiKey, modelName) { AIManager(apiKey, modelName) }
     val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
@@ -298,6 +311,7 @@ fun ChatScreen(
     var chainLog by remember { mutableStateOf("") }
     var lastUserRequest by remember { mutableStateOf("") }
     var chainSteps by remember { mutableStateOf(0) }
+    var taskMode by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -358,6 +372,7 @@ fun ChatScreen(
             "Analiza el perfil de GitHub de torvalds",
             "Lista mis apps instaladas",
             "Toma una captura de pantalla",
+            "Revisa mis últimos correos de Gmail",
             "Busca repos de Android Compose en GitHub",
             "Abre YouTube"
         )
@@ -434,7 +449,7 @@ fun ChatScreen(
         isSending = true
         scope.launch {
             try {
-                consumeStream(clean)
+                consumeStream(if (taskMode) "$TASK_PREFIX$clean" else clean)
             } finally {
                 isSending = false
             }
@@ -525,7 +540,7 @@ fun ChatScreen(
                 Text("¿Qué hacemos hoy?", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "20 herramientas · Shizuku · Termux · Web · GitHub",
+                    "22 herramientas · Shizuku · Termux · Web · GitHub · Gmail",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.SemiBold,
@@ -572,6 +587,38 @@ fun ChatScreen(
                 if (isSending) {
                     item(key = -1L) { TypingBubble() }
                 }
+            }
+        }
+
+        // Modo tarea autónoma
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = { if (!isSending) taskMode = !taskMode },
+                shape = RoundedCornerShape(50),
+                color = if (taskMode) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (taskMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                )
+            ) {
+                Text(
+                    if (taskMode) "⚡ Modo tarea activo · hasta $MAX_TASK_STEPS pasos"
+                    else "⚡ Modo tarea autónoma",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (taskMode) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -637,19 +684,27 @@ fun ChatScreen(
                         chainSteps++
                         chainLog += "Paso $chainSteps: ${call.name}(${call.args}) → $result\n"
                         aiManager.resetChat()
-                        if (chainSteps >= MAX_CHAIN_STEPS) {
+                        val stepLimit = if (taskMode) MAX_TASK_STEPS else MAX_CHAIN_STEPS
+                        if (chainSteps >= stepLimit) {
                             messages.add(
                                 ChatMessage(
                                     System.nanoTime(),
                                     MessageRole.ASSISTANT,
-                                    "Alcancé el límite de $MAX_CHAIN_STEPS acciones seguidas en una sola tarea. " +
+                                    "Alcancé el límite de $stepLimit acciones seguidas en una sola tarea. " +
                                         "Dime cómo continúo o pídeme lo siguiente."
                                 )
                             )
                         } else {
                             // La IA recibe los resultados y decide si encadena otra herramienta o responde
+                            val taskReminder = if (taskMode) {
+                                "Estás en MODO TAREA AUTÓNOMA: sigue encadenando todas las herramientas " +
+                                    "necesarias hasta completar la tarea por completo. "
+                            } else {
+                                ""
+                            }
                             val followUp = "Solicitud original del usuario: $lastUserRequest\n" +
                                 "Acciones ya ejecutadas y sus resultados reales:\n${chainLog}\n" +
+                                taskReminder +
                                 "Si necesitas otra herramienta para completar la tarea, invócala ahora. " +
                                 "Si ya terminaste, responde en español resumiendo brevemente lo hecho y el resultado."
                             consumeStream(followUp)
@@ -689,8 +744,10 @@ fun ChatScreen(
         SettingsDialog(
             apiKey = apiKey,
             modelName = modelName,
-            onSave = { key, model ->
-                onSaveSettings(key, model)
+            gmailEmail = gmailEmail,
+            gmailPassword = gmailPassword,
+            onSave = { key, model, gmail, gmailPass ->
+                onSaveSettings(key, model, gmail, gmailPass)
                 showSettings = false
             },
             onClearChat = {
@@ -1093,18 +1150,22 @@ fun ConfirmToolDialog(call: FunctionCallPart, onConfirm: () -> Unit, onDismiss: 
 fun SettingsDialog(
     apiKey: String,
     modelName: String,
-    onSave: (String, String) -> Unit,
+    gmailEmail: String,
+    gmailPassword: String,
+    onSave: (String, String, String, String) -> Unit,
     onClearChat: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var draftKey by remember { mutableStateOf(apiKey) }
     var draftModel by remember { mutableStateOf(modelName) }
+    var draftGmailEmail by remember { mutableStateOf(gmailEmail) }
+    var draftGmailPass by remember { mutableStateOf(gmailPassword) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajustes") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text("API Key de Gemini", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1153,9 +1214,35 @@ fun SettingsDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Gmail (opcional)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    "20 herramientas disponibles: sistema, archivos, web y GitHub.",
+                    "Para leer y enviar correos, escribe tu Gmail y una contraseña de aplicación " +
+                        "(créala en myaccount.google.com/apppasswords; requiere verificación en 2 pasos).",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = draftGmailEmail,
+                    onValueChange = { draftGmailEmail = it },
+                    singleLine = true,
+                    placeholder = { Text("tucorreo@gmail.com") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = draftGmailPass,
+                    onValueChange = { draftGmailPass = it },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text("Contraseña de aplicación") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "22 herramientas disponibles: sistema, archivos, web, GitHub y Gmail.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1175,7 +1262,9 @@ fun SettingsDialog(
                 if (draftKey.isNotBlank()) {
                     onSave(
                         draftKey.trim(),
-                        draftModel.trim().ifBlank { ApiKeyStore.DEFAULT_MODEL }
+                        draftModel.trim().ifBlank { ApiKeyStore.DEFAULT_MODEL },
+                        draftGmailEmail.trim(),
+                        draftGmailPass.replace(" ", "").trim()
                     )
                 }
             }) { Text("Guardar") }
@@ -1207,6 +1296,8 @@ private fun toolLabel(name: String): String = when (name) {
     "fetchUrl" -> "Leer página web"
     "githubProfile" -> "Consultar perfil de GitHub"
     "searchRepos" -> "Buscar repositorios en GitHub"
+    "readGmail" -> "Leer correos de Gmail"
+    "sendEmail" -> "Enviar correo con Gmail"
     else -> name
 }
 
@@ -1242,6 +1333,15 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "fetchUrl" -> systemManager.fetchUrl(call.args["url"].orEmpty())
             "githubProfile" -> systemManager.githubUser(call.args["username"].orEmpty())
             "searchRepos" -> systemManager.githubRepos(call.args["query"].orEmpty())
+            "readGmail" -> systemManager.readGmail(
+                call.args["count"]?.toIntOrNull() ?: 5,
+                (call.args["unreadOnly"]?.toIntOrNull() ?: 0) != 0
+            )
+            "sendEmail" -> systemManager.sendEmail(
+                call.args["to"].orEmpty(),
+                call.args["subject"].orEmpty(),
+                call.args["body"].orEmpty()
+            )
             else -> "Herramienta desconocida: ${call.name}"
         }
     }
