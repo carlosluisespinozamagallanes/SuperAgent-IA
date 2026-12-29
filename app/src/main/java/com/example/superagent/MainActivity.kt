@@ -60,7 +60,7 @@ data class ChatMessage(
     val isError: Boolean = false
 )
 
-private data class TextBlock(
+data class TextBlock(
     val content: String,
     val isCode: Boolean,
     val language: String = ""
