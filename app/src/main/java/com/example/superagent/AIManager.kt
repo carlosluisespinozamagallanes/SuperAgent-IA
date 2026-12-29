@@ -395,7 +395,7 @@ class AIManager(
 
     private fun buildSystemInstruction(): String {
         val name = memory.getUserName().ifBlank { "el usuario" }
-        val facts = memory.getPreferences().joinToString(", ") { "$it.key=$it.value" }
+        val facts = memory.getPreferences().entries.joinToString(", ") { "$it.key=$it.value" }
         val tareas = memory.getCompletedTasks().take(5).joinToString("; ")
         return "Eres SuperAgent, un agente autónomo de Android con 28 herramientas: control del dispositivo " +
             "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +

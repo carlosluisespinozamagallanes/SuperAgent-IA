@@ -50,10 +50,15 @@ class UserProfileStore(context: Context) {
     }
 
     // Preferencias genéricas
-    fun getPreferences(): Map<String, String> =
-        prefs.all.filterKeys { it.startsWith("pref_") }.associate {
-            it.key.removePrefix("pref_") to it.value.toString()
+    fun getPreferences(): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        for ((key, value) in prefs.all) {
+            if (key.startsWith("pref_")) {
+                result[key.removePrefix("pref_")] = value.toString()
+            }
         }
+        return result
+    }
     fun setPreference(key: String, value: String) {
         prefs.edit().putString("pref_$key", value.trim()).apply()
     }
