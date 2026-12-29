@@ -162,26 +162,30 @@ class SystemManager(private val context: Context) {
 
     // Estado del dispositivo
     fun getDeviceStatus(): String {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val curVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val volumePct = if (maxVolume > 0) curVolume * 100 / maxVolume else 0
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val curVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val volumePct = if (maxVolume > 0) curVolume * 100 / maxVolume else 0
 
-        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val batteryPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val batteryPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork
-        val caps = if (network != null) cm.getNetworkCapabilities(network) else null
-        val networkType = when {
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WiFi"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Datos móviles"
-            else -> "Sin conexión"
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork
+            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+            val networkType = when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WiFi"
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Datos móviles"
+                else -> "Sin conexión"
+            }
+
+            val shizuku = if (isShizukuReady()) "activo" else "inactivo"
+
+            "Volumen: $volumePct% | Batería: $batteryPct% | Red: $networkType | Shizuku: $shizuku | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+        } catch (e: Exception) {
+            "Error obteniendo estado del dispositivo: ${e.message ?: "fallo desconocido"}"
         }
-
-        val shizuku = if (isShizukuReady()) "activo" else "inactivo"
-
-        return "Volumen: $volumePct% | Batería: $batteryPct% | Red: $networkType | Shizuku: $shizuku | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
     }
 
     // ===== Red / Web =====
