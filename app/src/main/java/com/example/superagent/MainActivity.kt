@@ -57,18 +57,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = ApiKeyStore(this)
+        val chatStore = ChatStore(this)
         val systemManager = SystemManager(this)
 
         setContent {
             SuperAgentTheme {
-                SuperAgentApp(prefs, systemManager)
+                SuperAgentApp(prefs, chatStore, systemManager)
             }
         }
     }
 }
 
 @Composable
-fun SuperAgentApp(prefs: ApiKeyStore, systemManager: SystemManager) {
+fun SuperAgentApp(prefs: ApiKeyStore, chatStore: ChatStore, systemManager: SystemManager) {
     var apiKey by remember { mutableStateOf(prefs.getApiKey()) }
 
     if (apiKey.isBlank()) {
@@ -79,6 +80,7 @@ fun SuperAgentApp(prefs: ApiKeyStore, systemManager: SystemManager) {
     } else {
         ChatScreen(
             apiKey = apiKey,
+            chatStore = chatStore,
             systemManager = systemManager,
             onChangeKey = { key ->
                 prefs.setApiKey(key)
@@ -198,11 +200,12 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
 @Composable
 fun ChatScreen(
     apiKey: String,
+    chatStore: ChatStore,
     systemManager: SystemManager,
     onChangeKey: (String) -> Unit
 ) {
     val aiManager = remember(apiKey) { AIManager(apiKey) }
-    val messages = remember { mutableStateListOf<ChatMessage>() }
+    val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<FunctionCallPart?>(null) }
@@ -260,6 +263,10 @@ fun ChatScreen(
     LaunchedEffect(messages.size, isSending) {
         val total = messages.size + if (isSending) 1 else 0
         if (total > 0) listState.animateScrollToItem(total - 1)
+    }
+
+    LaunchedEffect(messages.size) {
+        if (!isSending) chatStore.save(messages)
     }
 
     Column(
@@ -390,8 +397,10 @@ fun ChatScreen(
             call = call,
             onConfirm = {
                 showConfirm = false
+                pendingCall = null
                 scope.launch {
                     val result = executeCall(call, systemManager)
+                    aiManager.resetChat()
                     messages.add(
                         ChatMessage(
                             System.nanoTime(),
@@ -400,10 +409,10 @@ fun ChatScreen(
                         )
                     )
                 }
-                pendingCall = null
             },
             onDismiss = {
                 showConfirm = false
+                aiManager.resetChat()
                 messages.add(
                     ChatMessage(
                         System.nanoTime(),
@@ -422,6 +431,7 @@ fun ChatScreen(
             onChangeKey = onChangeKey,
             onClearChat = {
                 messages.clear()
+                chatStore.clear()
                 aiManager.resetChat()
             },
             onDismiss = { showSettings = false }
