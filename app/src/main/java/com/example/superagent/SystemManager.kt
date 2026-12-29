@@ -20,6 +20,15 @@ class SystemManager(private val context: Context) {
         }
     }
 
+    fun isTermuxInstalled(): Boolean {
+        return try {
+            context.packageManager.getPackageInfo("com.termux", 0)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     // Cambiar volumen (API estándar, no requiere Shizuku)
     fun setVolume(level: Int): String {
         val safe = level.coerceIn(0, 100)

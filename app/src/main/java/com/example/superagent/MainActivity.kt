@@ -10,6 +10,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -41,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.ai.client.generativeai.type.FunctionCallPart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,6 +58,12 @@ data class ChatMessage(
     val role: MessageRole,
     val text: String,
     val isError: Boolean = false
+)
+
+private data class TextBlock(
+    val content: String,
+    val isCode: Boolean,
+    val language: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -71,19 +84,25 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SuperAgentApp(prefs: ApiKeyStore, chatStore: ChatStore, systemManager: SystemManager) {
     var apiKey by remember { mutableStateOf(prefs.getApiKey()) }
+    var modelName by remember { mutableStateOf(prefs.getModel()) }
 
     if (apiKey.isBlank()) {
-        ApiKeyScreen(onSave = { key ->
+        ApiKeyScreen(onSave = { key, model ->
             prefs.setApiKey(key)
+            prefs.setModel(model)
+            modelName = model
             apiKey = key
         })
     } else {
         ChatScreen(
             apiKey = apiKey,
+            modelName = modelName,
             chatStore = chatStore,
             systemManager = systemManager,
-            onChangeKey = { key ->
+            onSaveSettings = { key, model ->
                 prefs.setApiKey(key)
+                prefs.setModel(model)
+                modelName = model
                 apiKey = key
             }
         )
@@ -91,8 +110,9 @@ fun SuperAgentApp(prefs: ApiKeyStore, chatStore: ChatStore, systemManager: Syste
 }
 
 @Composable
-fun ApiKeyScreen(onSave: (String) -> Unit) {
+fun ApiKeyScreen(onSave: (String, String) -> Unit) {
     var key by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(ApiKeyStore.DEFAULT_MODEL) }
 
     Box(
         modifier = Modifier
@@ -128,7 +148,7 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -159,14 +179,29 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
                         onValueChange = { key = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        label = { Text("API Key") },
                         placeholder = { Text("AIza…") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         shape = RoundedCornerShape(14.dp)
                     )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Modelo") },
+                        placeholder = { Text(ApiKeyStore.DEFAULT_MODEL) },
+                        shape = RoundedCornerShape(14.dp)
+                    )
                     Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = { if (key.isNotBlank()) onSave(key.trim()) },
+                        onClick = {
+                            if (key.isNotBlank()) {
+                                onSave(key.trim(), model.trim().ifBlank { ApiKeyStore.DEFAULT_MODEL })
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
@@ -178,7 +213,13 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
+
+            FeatureRow("⚡", "Controla tu Android", "Volumen, brillo, apps y comandos con Shizuku")
+            FeatureRow("💻", "Termux integrado", "Descarga archivos, clona repos e instala APKs")
+            FeatureRow("🛡️", "Tú tienes el control", "Apruebas cada acción antes de que se ejecute")
+
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.Check,
@@ -188,7 +229,7 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "Shizuku + Termux + control del sistema",
+                    "Shizuku + Termux + Gemini",
                     color = Color(0xFF94A3B8),
                     fontSize = 11.sp
                 )
@@ -198,21 +239,51 @@ fun ApiKeyScreen(onSave: (String) -> Unit) {
 }
 
 @Composable
+fun FeatureRow(icon: String, title: String, subtitle: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(icon, fontSize = 18.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
 fun ChatScreen(
     apiKey: String,
+    modelName: String,
     chatStore: ChatStore,
     systemManager: SystemManager,
-    onChangeKey: (String) -> Unit
+    onSaveSettings: (String, String) -> Unit
 ) {
-    val aiManager = remember(apiKey) { AIManager(apiKey) }
+    val aiManager = remember(apiKey, modelName) { AIManager(apiKey, modelName) }
     val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<FunctionCallPart?>(null) }
     var showConfirm by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var statusTick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    val shizukuReady = remember(statusTick) { systemManager.isShizukuReady() }
+    val termuxReady = remember(statusTick) { systemManager.isTermuxInstalled() }
 
     val suggestions = remember {
         listOf(
@@ -230,30 +301,58 @@ fun ChatScreen(
         input = ""
         isSending = true
         scope.launch {
+            var assistantIndex = -1
+            val builder = StringBuilder()
             try {
-                val response = aiManager.ask(clean)
-                val call = response.functionCall
-                if (call != null) {
-                    pendingCall = call
-                    showConfirm = true
+                aiManager.stream(clean).collect { chunk ->
+                    val call = chunk.functionCall
+                    if (call != null) {
+                        pendingCall = call
+                        showConfirm = true
+                    }
+                    val piece = chunk.text
+                    if (!piece.isNullOrEmpty()) {
+                        builder.append(piece)
+                        if (assistantIndex < 0) {
+                            messages.add(
+                                ChatMessage(
+                                    System.nanoTime(),
+                                    MessageRole.ASSISTANT,
+                                    builder.toString()
+                                )
+                            )
+                            assistantIndex = messages.lastIndex
+                        } else {
+                            messages[assistantIndex] = messages[assistantIndex].copy(text = builder.toString())
+                        }
+                    }
+                }
+                if (builder.isEmpty() && pendingCall == null) {
+                    messages.add(
+                        ChatMessage(
+                            System.nanoTime(),
+                            MessageRole.ASSISTANT,
+                            "No obtuve respuesta del modelo."
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                if (assistantIndex >= 0) {
+                    messages[assistantIndex] = messages[assistantIndex].copy(
+                        text = builder.toString() + "\n\n⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                        isError = true
+                    )
                 } else {
                     messages.add(
                         ChatMessage(
                             System.nanoTime(),
                             MessageRole.ASSISTANT,
-                            response.text ?: "No obtuve respuesta del modelo."
+                            "⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                            isError = true
                         )
                     )
                 }
-            } catch (e: Exception) {
-                messages.add(
-                    ChatMessage(
-                        System.nanoTime(),
-                        MessageRole.ASSISTANT,
-                        "⚠️ Error: ${e.message ?: "fallo desconocido"}",
-                        isError = true
-                    )
-                )
+                aiManager.resetChat()
             } finally {
                 isSending = false
             }
@@ -265,7 +364,7 @@ fun ChatScreen(
         if (total > 0) listState.animateScrollToItem(total - 1)
     }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.size, isSending) {
         if (!isSending) chatStore.save(messages)
     }
 
@@ -297,7 +396,7 @@ fun ChatScreen(
                 Column(Modifier.weight(1f)) {
                     Text("SuperAgent IA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
-                        "Gemini 3.5 Flash Lite · Shizuku + Termux",
+                        "$modelName · Shizuku + Termux",
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 11.sp
                     )
@@ -305,6 +404,21 @@ fun ChatScreen(
                 IconButton(onClick = { showSettings = true }) {
                     Icon(Icons.Default.Settings, contentDescription = "Ajustes", tint = Color.White)
                 }
+            }
+        }
+
+        // Indicadores de estado
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatusPill("Shizuku ${if (shizukuReady) "activo" else "inactivo"}", shizukuReady) {
+                statusTick++
+            }
+            StatusPill("Termux ${if (termuxReady) "listo" else "no instalado"}", termuxReady) {
+                statusTick++
             }
         }
 
@@ -428,30 +542,63 @@ fun ChatScreen(
     if (showSettings) {
         SettingsDialog(
             apiKey = apiKey,
-            onChangeKey = onChangeKey,
+            modelName = modelName,
+            onSave = { key, model ->
+                onSaveSettings(key, model)
+                showSettings = false
+            },
             onClearChat = {
                 messages.clear()
                 chatStore.clear()
                 aiManager.resetChat()
             },
-            onDismiss = { showSettings = false }
+            onDismiss = {
+                showSettings = false
+                statusTick++
+            }
         )
+    }
+}
+
+@Composable
+fun StatusPill(label: String, ok: Boolean, onClick: () -> Unit) {
+    val color = if (ok) Color(0xFF34D399) else Color(0xFFF87171)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
 @Composable
 fun MessageBubble(msg: ChatMessage) {
     val isUser = msg.role == MessageRole.USER
+    val isTool = msg.role == MessageRole.TOOL
     val bg = when {
         isUser -> MaterialTheme.colorScheme.primary
         msg.isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
-        msg.role == MessageRole.TOOL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+        isTool -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val fg = when {
         isUser -> MaterialTheme.colorScheme.onPrimary
         msg.isError -> MaterialTheme.colorScheme.error
-        msg.role == MessageRole.TOOL -> MaterialTheme.colorScheme.secondary
+        isTool -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.onSurface
     }
 
@@ -459,8 +606,33 @@ fun MessageBubble(msg: ChatMessage) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top
     ) {
+        if (!isUser) {
+            val avatarBrush = if (isTool) {
+                SolidColor(MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f))
+            } else {
+                Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF22D3EE)))
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(avatarBrush),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (isTool) "⚡" else "✦",
+                    color = if (isTool) MaterialTheme.colorScheme.secondary else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+
         Surface(
             color = bg,
             shape = RoundedCornerShape(
@@ -471,14 +643,140 @@ fun MessageBubble(msg: ChatMessage) {
             ),
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (msg.role == MessageRole.ASSISTANT && !msg.isError) {
+                    RichText(msg.text, fg)
+                    if (msg.text.length > 24) {
+                        Spacer(Modifier.height(6.dp))
+                        CopyTextButton(msg.text)
+                    }
+                } else {
+                    Text(
+                        text = msg.text,
+                        color = fg,
+                        fontSize = if (isTool) 13.sp else 15.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CopyTextButton(text: String) {
+    val clipboard = LocalClipboardManager.current
+    Text(
+        "⧉ Copiar",
+        color = MaterialTheme.colorScheme.secondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { clipboard.setText(AnnotatedString(text)) }
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+fun RichText(text: String, fg: Color) {
+    val blocks = remember(text) { parseTextBlocks(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            if (block.isCode) {
+                CodeBlock(block)
+            } else if (block.content.isNotBlank()) {
+                Text(
+                    text = block.content,
+                    color = fg,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CodeBlock(block: TextBlock) {
+    val clipboard = LocalClipboardManager.current
+    Surface(
+        color = Color(0xFF0B1220),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFF334155)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF111827))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (block.language.isBlank()) "código" else block.language,
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "Copiar",
+                    color = Color(0xFF22D3EE),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { clipboard.setText(AnnotatedString(block.content)) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             Text(
-                text = msg.text,
-                color = fg,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                fontSize = 15.sp
+                text = block.content,
+                color = Color(0xFFE2E8F0),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(12.dp)
             )
         }
     }
+}
+
+private fun parseTextBlocks(text: String): List<TextBlock> {
+    val blocks = ArrayList<TextBlock>()
+    val buffer = StringBuilder()
+    var inCode = false
+    var language = ""
+    val lines = text.split("\n")
+    for (line in lines) {
+        if (line.trimStart().startsWith("```")) {
+            if (!inCode) {
+                if (buffer.isNotBlank()) {
+                    blocks.add(TextBlock(buffer.toString().trim(), false))
+                }
+                buffer.setLength(0)
+                inCode = true
+                language = line.trim().removePrefix("```").trim()
+            } else {
+                blocks.add(TextBlock(buffer.toString().trimEnd('\n'), true, language))
+                buffer.setLength(0)
+                inCode = false
+                language = ""
+            }
+        } else {
+            buffer.append(line).append("\n")
+        }
+    }
+    if (buffer.isNotBlank()) {
+        blocks.add(TextBlock(buffer.toString().trimEnd('\n'), inCode, language))
+    }
+    if (blocks.isEmpty()) {
+        blocks.add(TextBlock(text, false))
+    }
+    return blocks
 }
 
 @Composable
@@ -567,11 +865,13 @@ fun ConfirmToolDialog(call: FunctionCallPart, onConfirm: () -> Unit, onDismiss: 
 @Composable
 fun SettingsDialog(
     apiKey: String,
-    onChangeKey: (String) -> Unit,
+    modelName: String,
+    onSave: (String, String) -> Unit,
     onClearChat: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var draft by remember { mutableStateOf(apiKey) }
+    var draftKey by remember { mutableStateOf(apiKey) }
+    var draftModel by remember { mutableStateOf(modelName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -581,12 +881,21 @@ fun SettingsDialog(
                 Text("API Key de Gemini", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
+                    value = draftKey,
+                    onValueChange = { draftKey = it },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     placeholder = { Text("AIza…") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("Modelo", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = draftModel,
+                    onValueChange = { draftModel = it },
+                    singleLine = true,
+                    placeholder = { Text(ApiKeyStore.DEFAULT_MODEL) }
                 )
                 Spacer(Modifier.height(12.dp))
                 TextButton(onClick = {
@@ -601,9 +910,11 @@ fun SettingsDialog(
         },
         confirmButton = {
             Button(onClick = {
-                if (draft.isNotBlank()) {
-                    onChangeKey(draft.trim())
-                    onDismiss()
+                if (draftKey.isNotBlank()) {
+                    onSave(
+                        draftKey.trim(),
+                        draftModel.trim().ifBlank { ApiKeyStore.DEFAULT_MODEL }
+                    )
                 }
             }) { Text("Guardar") }
         },

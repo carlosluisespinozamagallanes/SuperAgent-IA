@@ -9,9 +9,10 @@ import com.google.ai.client.generativeai.type.Schema
 import com.google.ai.client.generativeai.type.Tool
 import com.google.ai.client.generativeai.type.content
 import com.google.ai.client.generativeai.type.defineFunction
+import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
 
-class AIManager(apiKey: String) {
+class AIManager(apiKey: String, modelName: String) {
 
     // Herramientas que la IA puede invocar (Gemini Tool Calling)
     private val volumeTool = defineFunction(
@@ -70,7 +71,7 @@ class AIManager(apiKey: String) {
     ) { packageName -> JSONObject().put("status", "ok").put("packageName", packageName) }
 
     private val model = GenerativeModel(
-        modelName = "gemini-3.5-flash-lite",
+        modelName = modelName,
         apiKey = apiKey,
         tools = listOf(
             Tool(
@@ -93,15 +94,16 @@ class AIManager(apiKey: String) {
                     "Puedes controlar el volumen, brillo, abrir apps, ejecutar comandos, descargar archivos, " +
                     "clonar repositorios e instalar APKs usando las herramientas provistas. " +
                     "Cuando el usuario pida una acción, invoca la herramienta adecuada; el usuario confirmará antes de ejecutarse. " +
-                    "Responde siempre en español, sé claro, directo y útil. Si te piden programar, escribe código limpio y completo."
+                    "Responde siempre en español, sé claro, directo y útil. " +
+                    "Cuando escribas código, usa bloques de código con ```lenguaje y escribe código limpio y completo."
             )
         }
     )
 
     private var chat: Chat = model.startChat()
 
-    suspend fun ask(prompt: String): GenerateContentResponse {
-        return chat.sendMessage(prompt)
+    fun stream(prompt: String): Flow<GenerateContentResponse> {
+        return chat.sendMessageStream(prompt)
     }
 
     fun resetChat() {
