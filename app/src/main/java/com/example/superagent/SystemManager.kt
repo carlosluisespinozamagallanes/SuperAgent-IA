@@ -6,10 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.hardware.camera2.CameraManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -456,6 +460,53 @@ class SystemManager(private val context: Context) {
             "Abriendo menú de compartir."
         } catch (e: Exception) {
             "Error al compartir: ${e.message}"
+        }
+    }
+
+    // Encender/apagar linterna de la cámara (CameraManager.setTorchMode)
+    fun toggleFlashlight(enabled: Boolean): String {
+        return try {
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cameraManager.cameraIdList.firstOrNull()
+                ?: return "No se encontró ninguna cámara disponible."
+            cameraManager.setTorchMode(cameraId, enabled)
+            "Linterna ${if (enabled) "encendida" else "apagada"}"
+        } catch (e: Exception) {
+            "Error controlando la linterna: ${e.message ?: "fallo desconocido"}"
+        }
+    }
+
+    // Activar/desactivar modo avión vía Shizuku ("svc airplane enable/disable")
+    suspend fun setAirplaneMode(enabled: Boolean): String {
+        val comando = "svc airplane ${if (enabled) "enable" else "disable"}"
+        val out = runShellCommand(comando)
+        return if (out.startsWith("Error")) out
+            else "Modo avión ${if (enabled) "activado" else "desactivado"}"
+    }
+
+    // Mostrar notificación local (NotificationManager + NotificationCompat)
+    fun postNotification(title: String, body: String): String {
+        return try {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = "superagent_local"
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    channelId,
+                    "SuperAgent",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply { description = "Notificaciones locales de SuperAgent" }
+                manager.createNotificationChannel(channel)
+            }
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(1, notification)
+            "Notificación mostrada: $title"
+        } catch (e: Exception) {
+            "Error mostrando notificación: ${e.message ?: "fallo desconocido"}"
         }
     }
 }

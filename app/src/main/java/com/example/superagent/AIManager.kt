@@ -339,6 +339,41 @@ class AIManager(
         }
     }
 
+    // ===== Herramientas de sistema =====
+    private val toggleFlashlightTool = defineFunction(
+        name = "toggleFlashlight",
+        description = "Enciende o apaga la linterna de la cámara del dispositivo",
+        arg1 = Schema.bool("enabled", "true para encender, false para apagar")
+    ) { enabled ->
+        withContext(Dispatchers.IO) {
+            val resultado = systemManager.toggleFlashlight(enabled)
+            JSONObject().put("status", "ok").put("enabled", enabled).put("message", resultado)
+        }
+    }
+
+    private val setAirplaneModeTool = defineFunction(
+        name = "setAirplaneMode",
+        description = "Activa o desactiva el modo avión usando Shizuku",
+        arg1 = Schema.bool("enabled", "true para activar, false para desactivar")
+    ) { enabled ->
+        withContext(Dispatchers.IO) {
+            val resultado = systemManager.setAirplaneMode(enabled)
+            JSONObject().put("status", "ok").put("enabled", enabled).put("message", resultado)
+        }
+    }
+
+    private val postNotificationTool = defineFunction(
+        name = "postNotification",
+        description = "Muestra una notificación local en el dispositivo",
+        arg1 = Schema.str("title", "Título de la notificación"),
+        arg2 = Schema.str("body", "Texto del cuerpo de la notificación")
+    ) { title, body ->
+        withContext(Dispatchers.IO) {
+            val resultado = systemManager.postNotification(title, body)
+            JSONObject().put("status", "ok").put("message", resultado)
+        }
+    }
+
     private val model = GenerativeModel(
         modelName = modelName,
         apiKey = apiKey,
@@ -372,7 +407,10 @@ class AIManager(
                     openUrlTool,
                     shareTextTool,
                     rememberUserFactTool,
-                    recallUserFactTool
+                    recallUserFactTool,
+                    toggleFlashlightTool,
+                    setAirplaneModeTool,
+                    postNotificationTool
                 )
             )
         ),
@@ -397,7 +435,7 @@ class AIManager(
         val name = memory.getUserName().ifBlank { "el usuario" }
         val facts = memory.getPreferences().entries.joinToString(", ") { "$it.key=$it.value" }
         val tareas = memory.getCompletedTasks().take(5).joinToString("; ")
-        return "Eres SuperAgent, un agente autónomo de Android con 28 herramientas: control del dispositivo " +
+        return "Eres SuperAgent, un agente autónomo de Android con 31 herramientas: control del dispositivo " +
             "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
             "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
             "listar directorios, leer y escribir archivos), internet (búsqueda web, leer URLs, perfil de " +
