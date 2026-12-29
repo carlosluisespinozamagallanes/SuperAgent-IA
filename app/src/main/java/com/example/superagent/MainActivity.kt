@@ -300,7 +300,7 @@ fun ChatScreen(
     systemManager: SystemManager,
     onSaveSettings: (String, String, String, String) -> Unit
 ) {
-    val aiManager = remember(apiKey, modelName) { AIManager(apiKey, modelName) }
+    val aiManager = remember(apiKey, modelName, systemManager) { AIManager(apiKey, modelName, systemManager) }
     val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
