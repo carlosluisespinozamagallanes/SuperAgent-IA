@@ -23,7 +23,7 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
         arg1 = Schema.int("level", "Nivel de volumen (0-100)")
     ) { level ->
         withContext(Dispatchers.IO) {
-            val resultado = systemManager.setVolume(level)
+            val resultado = systemManager.setVolume(level.toInt())
             JSONObject().put("status", "ok").put("message", resultado)
         }
     }
@@ -34,7 +34,7 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
         arg1 = Schema.int("level", "Nivel de brillo (0-100)")
     ) { level ->
         withContext(Dispatchers.IO) {
-            val resultado = systemManager.setBrightness(level)
+            val resultado = systemManager.setBrightness(level.toInt())
             JSONObject().put("status", "ok").put("message", resultado)
         }
     }
@@ -87,7 +87,7 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
         arg1 = Schema.int("enabled", "1 para activar, 0 para desactivar")
     ) { enabled ->
         withContext(Dispatchers.IO) {
-            val resultado = systemManager.setWifi(enabled == 1)
+            val resultado = systemManager.setWifi(enabled.toInt() == 1)
             JSONObject().put("status", "ok").put("enabled", enabled).put("message", resultado)
         }
     }
@@ -247,7 +247,7 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
         arg2 = Schema.int("unreadOnly", "1 para leer solo correos sin leer, 0 para todos")
     ) { count, unreadOnly ->
         withContext(Dispatchers.IO) {
-            val resultado = systemManager.readGmail(count, unreadOnly == 1)
+            val resultado = systemManager.readGmail(count.toInt(), unreadOnly.toInt() == 1)
             JSONObject().put("status", "ok").put("count", count).put("unreadOnly", unreadOnly).put("message", resultado)
         }
     }
