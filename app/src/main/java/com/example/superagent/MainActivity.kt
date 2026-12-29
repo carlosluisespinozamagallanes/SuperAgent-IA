@@ -691,7 +691,7 @@ fun ChatScreen(
                     try {
                         isSending = true
                         try {
-                            val result = executeCallWithRefinement(callToExecute, systemManager, attempt = 1)
+                            val result = executeCallWithRefinement(callToExecute, systemManager, aiManager, lastUserRequest, chainLog, attempt = 1)
                             messages.add(
                                 ChatMessage(
                                     System.nanoTime(),
@@ -1383,6 +1383,9 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
     private suspend fun executeCallWithRefinement(
         call: FunctionCallPart,
         systemManager: SystemManager,
+        aiManager: AIManager,
+        lastUserRequest: String,
+        chainLog: String,
         attempt: Int
     ): String {
         return try {
@@ -1396,17 +1399,17 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
 
             aiManager.resetChat()
             val correctionPrompt = buildToolCorrectionPrompt(call, e, attempt, lastUserRequest, chainLog)
-            val correctedCall = requestCorrectionCall(correctionPrompt)
+            val correctedCall = requestCorrectionCall(correctionPrompt, aiManager)
 
             if (correctedCall != null) {
-                return executeCallWithRefinement(correctedCall, systemManager, attempt + 1)
+                return executeCallWithRefinement(correctedCall, systemManager, aiManager, lastUserRequest, chainLog, attempt + 1)
             }
             throw e
         }
     }
 
     /// Pide al modelo una llamada de función corregida y la devuelve.
-    private suspend fun requestCorrectionCall(prompt: String): FunctionCallPart? {
+    private suspend fun requestCorrectionCall(prompt: String, aiManager: AIManager): FunctionCallPart? {
         var correctedCall: FunctionCallPart? = null
         aiManager.stream(prompt).collect { chunk ->
             val call = chunk.functionCall
