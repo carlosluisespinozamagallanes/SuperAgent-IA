@@ -1374,8 +1374,8 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "clipboardWrite" -> systemManager.clipboardWrite(call.args["text"].orEmpty())
             "openUrl" -> systemManager.openUrl(call.args["url"].orEmpty())
             "shareText" -> systemManager.shareText(call.args["text"].orEmpty(), call.args["title"].orEmpty())
-            "toggleFlashlight" -> systemManager.toggleFlashlight(call.args["enabled"]?.toString()?.toBooleanOrNull() ?: false)
-            "setAirplaneMode" -> systemManager.setAirplaneMode(call.args["enabled"]?.toString()?.toBooleanOrNull() ?: false)
+            "toggleFlashlight" -> systemManager.toggleFlashlight(call.args["enabled"]?.toString() == "true")
+            "setAirplaneMode" -> systemManager.setAirplaneMode(call.args["enabled"]?.toString() == "true")
             "postNotification" -> systemManager.postNotification(call.args["title"]?.toString().orEmpty(), call.args["body"]?.toString().orEmpty())
             else -> "Herramienta desconocida: ${call.name}"
         }
