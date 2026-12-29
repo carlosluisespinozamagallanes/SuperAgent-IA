@@ -687,56 +687,60 @@ fun ChatScreen(
                 showConfirm = false
                 val callToExecute = call
                 scope.launch {
-                    callMutex.withLock {
-                    isSending = true
+                    callMutex.lock()
                     try {
-                        val result = executeCallWithRefinement(callToExecute, systemManager, attempt = 1)
-                        messages.add(
-                            ChatMessage(
-                                System.nanoTime(),
-                                MessageRole.TOOL,
-                                "⚡ ${toolLabel(callToExecute.name)} → $result"
+                        isSending = true
+                        try {
+                            val result = executeCallWithRefinement(callToExecute, systemManager, attempt = 1)
+                            messages.add(
+                                ChatMessage(
+                                    System.nanoTime(),
+                                    MessageRole.TOOL,
+                                    "⚡ ${toolLabel(callToExecute.name)} → $result"
+                                )
                             )
-                        )
-                        chainSteps++
-                        chainLog += "Paso $chainSteps: ${callToExecute.name}(${callToExecute.args}) → $result\n"
-                        aiManager.resetChat()
-                        val stepLimit = if (taskMode) MAX_TASK_STEPS else MAX_CHAIN_STEPS
-                        if (chainSteps >= stepLimit) {
+                            chainSteps++
+                            chainLog += "Paso $chainSteps: ${callToExecute.name}(${callToExecute.args}) → $result\n"
+                            aiManager.resetChat()
+                            val stepLimit = if (taskMode) MAX_TASK_STEPS else MAX_CHAIN_STEPS
+                            if (chainSteps >= stepLimit) {
+                                messages.add(
+                                    ChatMessage(
+                                        System.nanoTime(),
+                                        MessageRole.ASSISTANT,
+                                        "Alcancé el límite de $stepLimit acciones seguidas en una sola tarea. " +
+                                            "Dime cómo continúo o pídeme lo siguiente."
+                                    )
+                                )
+                            } else {
+                                // La IA recibe los resultados y decide si encadena otra herramienta o responde
+                                val taskReminder = if (taskMode) {
+                                    "Estás en MODO TAREA AUTÓNOMA: sigue encadenando todas las herramientas " +
+                                        "necesarias hasta completar la tarea por completo. "
+                                } else {
+                                    ""
+                                }
+                                val followUp = "Solicitud original del usuario: $lastUserRequest\n" +
+                                    "Acciones ya ejecutadas y sus resultados reales:\n${chainLog}\n" +
+                                    taskReminder +
+                                    "Si necesitas otra herramienta para completar la tarea, invócala ahora. " +
+                                    "Si ya terminaste, responde en español resumiendo brevemente lo hecho y el resultado."
+                                consumeStream(followUp)
+                            }
+                        } catch (e: Exception) {
                             messages.add(
                                 ChatMessage(
                                     System.nanoTime(),
                                     MessageRole.ASSISTANT,
-                                    "Alcancé el límite de $stepLimit acciones seguidas en una sola tarea. " +
-                                        "Dime cómo continúo o pídeme lo siguiente."
+                                    "⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                                    isError = true
                                 )
                             )
-                        } else {
-                            // La IA recibe los resultados y decide si encadena otra herramienta o responde
-                            val taskReminder = if (taskMode) {
-                                "Estás en MODO TAREA AUTÓNOMA: sigue encadenando todas las herramientas " +
-                                    "necesarias hasta completar la tarea por completo. "
-                            } else {
-                                ""
-                            }
-                            val followUp = "Solicitud original del usuario: $lastUserRequest\n" +
-                                "Acciones ya ejecutadas y sus resultados reales:\n${chainLog}\n" +
-                                taskReminder +
-                                "Si necesitas otra herramienta para completar la tarea, invócala ahora. " +
-                                "Si ya terminaste, responde en español resumiendo brevemente lo hecho y el resultado."
-                            consumeStream(followUp)
+                        } finally {
+                            isSending = false
                         }
-                    } catch (e: Exception) {
-                        messages.add(
-                            ChatMessage(
-                                System.nanoTime(),
-                                MessageRole.ASSISTANT,
-                                "⚠️ Error: ${e.message ?: "fallo desconocido"}",
-                                isError = true
-                            )
-                        )
                     } finally {
-                        isSending = false
+                        callMutex.unlock()
                     }
                 }
             }
