@@ -300,13 +300,23 @@ fun ChatScreen(
     systemManager: SystemManager,
     onSaveSettings: (String, String, String, String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
     val context = LocalContext.current
 
     val memory = UserProfileStore(context)
     val aiManager = remember(apiKey, modelName, systemManager, memory) { AIManager(apiKey, modelName, systemManager, memory) }
     val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
+    var input by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+    var pendingCall by remember { mutableStateOf<FunctionCallPart?>(null) }
+    var showConfirm by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var statusTick by remember { mutableStateOf(0) }
+    var chainLog by remember { mutableStateOf("") }
+    var lastUserRequest by remember { mutableStateOf("") }
+    var chainSteps by remember { mutableStateOf(0) }
+    var taskMode by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
