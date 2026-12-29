@@ -61,9 +61,11 @@ import androidx.compose.ui.unit.sp
 import com.google.ai.client.generativeai.type.FunctionCallPart
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Mutex
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 private const val MAX_CHAIN_STEPS = 8
 private const val MAX_TASK_STEPS = 25
@@ -317,6 +319,7 @@ fun ChatScreen(
     var taskMode by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val callMutex = remember { Mutex() }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -389,8 +392,11 @@ fun ChatScreen(
                 val call = chunk.functionCall
                 if (call != null) {
                     gotCall = true
-                    pendingCall = call
-                    showConfirm = true
+                    if (pendingCall == null) {
+                        pendingCall = call
+                        showConfirm = true
+                    }
+                    // Si ya hay pendingCall (espera de confirmación), no se sobrescribe
                 }
                 val piece = chunk.text
                 if (!piece.isNullOrEmpty()) {
@@ -440,7 +446,15 @@ fun ChatScreen(
 
     fun send(text: String) {
         val clean = text.trim()
-        if (clean.isEmpty() || isSending || pendingCall != null) return
+        if (clean.isEmpty() || isSending) return
+        if (pendingCall != null) {
+            Toast.makeText(
+                context,
+                "Hay una acción pendiente de confirmación. Apruébala o cáncelala antes de enviar un nuevo mensaje.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         messages.add(ChatMessage(System.nanoTime(), MessageRole.USER, clean))
         input = ""
         lastUserRequest = clean
@@ -671,20 +685,21 @@ fun ChatScreen(
             call = call,
             onConfirm = {
                 showConfirm = false
-                pendingCall = null
+                val callToExecute = call
                 scope.launch {
+                    callMutex.withLock {
                     isSending = true
                     try {
-                        val result = executeCall(call, systemManager)
+                        val result = executeCallWithRefinement(callToExecute, systemManager, attempt = 1)
                         messages.add(
                             ChatMessage(
                                 System.nanoTime(),
                                 MessageRole.TOOL,
-                                "⚡ ${toolLabel(call.name)} → $result"
+                                "⚡ ${toolLabel(callToExecute.name)} → $result"
                             )
                         )
                         chainSteps++
-                        chainLog += "Paso $chainSteps: ${call.name}(${call.args}) → $result\n"
+                        chainLog += "Paso $chainSteps: ${callToExecute.name}(${callToExecute.args}) → $result\n"
                         aiManager.resetChat()
                         val stepLimit = if (taskMode) MAX_TASK_STEPS else MAX_CHAIN_STEPS
                         if (chainSteps >= stepLimit) {
@@ -724,7 +739,8 @@ fun ChatScreen(
                         isSending = false
                     }
                 }
-            },
+            }
+        },
             onDismiss = {
                 showConfirm = false
                 pendingCall = null
@@ -1355,3 +1371,73 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             else -> "Herramienta desconocida: ${call.name}"
         }
     }
+
+    private const val MAX_REFINEMENT_ATTEMPTS = 3
+
+    /// Envuelve executeCall con auto-refinamiento. Si la herramienta falla,
+    /// pide al modelo que se autocorrija (máx. 3 intentos, backoff exponencial)
+    /// antes de propagar el error al caller.
+    private suspend fun executeCallWithRefinement(
+        call: FunctionCallPart,
+        systemManager: SystemManager,
+        attempt: Int
+    ): String {
+        return try {
+            executeCall(call, systemManager)
+        } catch (e: Exception) {
+            if (attempt >= MAX_REFINEMENT_ATTEMPTS) {
+                throw e
+            }
+            val delayMillis = 1000L * (1 shl (attempt - 1))
+            delay(delayMillis)
+
+            aiManager.resetChat()
+            val correctionPrompt = buildToolCorrectionPrompt(call, e, attempt, lastUserRequest, chainLog)
+            val correctedCall = requestCorrectionCall(correctionPrompt)
+
+            if (correctedCall != null) {
+                return executeCallWithRefinement(correctedCall, systemManager, attempt + 1)
+            }
+            throw e
+        }
+    }
+
+    /// Pide al modelo una llamada de función corregida y la devuelve.
+    private suspend fun requestCorrectionCall(prompt: String): FunctionCallPart? {
+        var correctedCall: FunctionCallPart? = null
+        aiManager.stream(prompt).collect { chunk ->
+            val call = chunk.functionCall
+            if (call != null) correctedCall = call
+        }
+        aiManager.resetChat()
+        return correctedCall
+    }
+
+    private fun buildToolCorrectionPrompt(
+        call: FunctionCallPart,
+        error: Throwable,
+        attempt: Int,
+        lastUserRequest: String,
+        chainLog: String
+    ): String {
+        return "═══ AUTOCORRECCIÓN DE HERRAMIENTA — intento $attempt de $MAX_REFINEMENT_ATTEMPTS ═══\n" +
+            "\n" +
+            "La herramienta que invocaste falló al ejecutarse:\n" +
+            "• Herramienta: ${toolLabel(call.name)} (${call.name})\n" +
+            "• Argumentos enviados: ${call.args}\n" +
+            "• Error devuelto: ${error.message ?: "fallo desconocido"}\n" +
+            "\n" +
+            "Solicitud original del usuario: $lastUserRequest\n" +
+            "\n" +
+            "Acciones ya ejecutadas con éxito:\n${chainLog.ifBlank { "(ninguna)" }}\n" +
+            "\n" +
+            "INSTRUCCIONES:\n" +
+            "1. Analiza por qué falló la herramienta.\n" +
+            "2. Corrige los argumentos o elige una herramienta alternativa que pueda lograr lo mismo.\n" +
+            "3. Invoca la herramienta corregida AHORA (una sola llamada de función).\n" +
+            "4. No preguntes al usuario: resuélvelo automáticamente.\n" +
+            "5. Si incluso corrigiendo es imposible, responde solo con texto explicando por qué, sin invocar herramientas.\n" +
+            "\n" +
+            "Responde en español invocando la función corregida, o explicando la imposibilidad."
+    }
+}
