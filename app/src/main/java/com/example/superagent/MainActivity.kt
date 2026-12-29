@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_CHAIN_STEPS = 8
+
 enum class MessageRole { USER, ASSISTANT, TOOL }
 
 data class ChatMessage(
@@ -286,6 +288,9 @@ fun ChatScreen(
     var showConfirm by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var statusTick by remember { mutableStateOf(0) }
+    var chainLog by remember { mutableStateOf("") }
+    var lastUserRequest by remember { mutableStateOf("") }
+    var chainSteps by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -304,72 +309,89 @@ fun ChatScreen(
 
     val suggestions = remember {
         listOf(
-            "Sube el volumen al 80%",
             "¿Cómo está mi dispositivo?",
-            "Abre YouTube",
-            "Clona un repo de GitHub"
+            "Sube el volumen al 80%",
+            "Busca en internet las noticias de tecnología de hoy",
+            "Analiza el perfil de GitHub de torvalds",
+            "Lista mis apps instaladas",
+            "Toma una captura de pantalla",
+            "Busca repos de Android Compose en GitHub",
+            "Abre YouTube"
         )
+    }
+
+    suspend fun consumeStream(prompt: String) {
+        var assistantIndex = -1
+        val builder = StringBuilder()
+        var gotCall = false
+        try {
+            aiManager.stream(prompt).collect { chunk ->
+                val call = chunk.functionCall
+                if (call != null) {
+                    gotCall = true
+                    pendingCall = call
+                    showConfirm = true
+                }
+                val piece = chunk.text
+                if (!piece.isNullOrEmpty()) {
+                    builder.append(piece)
+                    if (assistantIndex < 0) {
+                        messages.add(
+                            ChatMessage(
+                                System.nanoTime(),
+                                MessageRole.ASSISTANT,
+                                builder.toString()
+                            )
+                        )
+                        assistantIndex = messages.lastIndex
+                    } else {
+                        messages[assistantIndex] = messages[assistantIndex].copy(text = builder.toString())
+                    }
+                }
+            }
+            if (builder.isEmpty() && !gotCall) {
+                messages.add(
+                    ChatMessage(
+                        System.nanoTime(),
+                        MessageRole.ASSISTANT,
+                        "No obtuve respuesta del modelo."
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            if (assistantIndex >= 0) {
+                messages[assistantIndex] = messages[assistantIndex].copy(
+                    text = builder.toString() + "\n\n⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                    isError = true
+                )
+            } else {
+                messages.add(
+                    ChatMessage(
+                        System.nanoTime(),
+                        MessageRole.ASSISTANT,
+                        "⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                        isError = true
+                    )
+                )
+            }
+            aiManager.resetChat()
+        }
     }
 
     fun send(text: String) {
         val clean = text.trim()
-        if (clean.isEmpty() || isSending) return
+        if (clean.isEmpty() || isSending || pendingCall != null) return
         messages.add(ChatMessage(System.nanoTime(), MessageRole.USER, clean))
         input = ""
+        lastUserRequest = clean
+        chainLog = ""
+        chainSteps = 0
+        pendingCall = null
+        showConfirm = false
         isSending = true
         scope.launch {
-            var assistantIndex = -1
-            val builder = StringBuilder()
             try {
-                aiManager.stream(clean).collect { chunk ->
-                    val call = chunk.functionCall
-                    if (call != null) {
-                        pendingCall = call
-                        showConfirm = true
-                    }
-                    val piece = chunk.text
-                    if (!piece.isNullOrEmpty()) {
-                        builder.append(piece)
-                        if (assistantIndex < 0) {
-                            messages.add(
-                                ChatMessage(
-                                    System.nanoTime(),
-                                    MessageRole.ASSISTANT,
-                                    builder.toString()
-                                )
-                            )
-                            assistantIndex = messages.lastIndex
-                        } else {
-                            messages[assistantIndex] = messages[assistantIndex].copy(text = builder.toString())
-                        }
-                    }
-                }
-                if (builder.isEmpty() && pendingCall == null) {
-                    messages.add(
-                        ChatMessage(
-                            System.nanoTime(),
-                            MessageRole.ASSISTANT,
-                            "No obtuve respuesta del modelo."
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                if (assistantIndex >= 0) {
-                    messages[assistantIndex] = messages[assistantIndex].copy(
-                        text = builder.toString() + "\n\n⚠️ Error: ${e.message ?: "fallo desconocido"}",
-                        isError = true
-                    )
-                } else {
-                    messages.add(
-                        ChatMessage(
-                            System.nanoTime(),
-                            MessageRole.ASSISTANT,
-                            "⚠️ Error: ${e.message ?: "fallo desconocido"}",
-                            isError = true
-                        )
-                    )
-                }
-                aiManager.resetChat()
+                consumeStream(clean)
             } finally {
                 isSending = false
             }
@@ -452,19 +474,28 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("¿Qué hacemos hoy?", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "19 herramientas · Shizuku · Termux · Web · GitHub",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Dime una tarea y yo uso Shizuku o Termux para cumplirla.",
+                    "Dime una tarea y yo uso las herramientas para cumplirla paso a paso.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 suggestions.forEach { suggestion ->
                     Surface(
                         onClick = { send(suggestion) },
@@ -543,7 +574,6 @@ fun ChatScreen(
                     isSending = true
                     try {
                         val result = executeCall(call, systemManager)
-                        aiManager.resetChat()
                         messages.add(
                             ChatMessage(
                                 System.nanoTime(),
@@ -551,32 +581,35 @@ fun ChatScreen(
                                 "⚡ ${toolLabel(call.name)} → $result"
                             )
                         )
-                        // La IA explica el resultado de la herramienta
-                        val followUp = "El usuario confirmó la acción '${call.name}' con argumentos ${call.args}. " +
-                            "El resultado fue: $result. " +
-                            "Confírmale brevemente en español qué se hizo y el resultado."
-                        var idx = -1
-                        val b = StringBuilder()
-                        aiManager.stream(followUp).collect { chunk ->
-                            val piece = chunk.text
-                            if (!piece.isNullOrEmpty()) {
-                                b.append(piece)
-                                if (idx < 0) {
-                                    messages.add(
-                                        ChatMessage(
-                                            System.nanoTime(),
-                                            MessageRole.ASSISTANT,
-                                            b.toString()
-                                        )
-                                    )
-                                    idx = messages.lastIndex
-                                } else {
-                                    messages[idx] = messages[idx].copy(text = b.toString())
-                                }
-                            }
+                        chainSteps++
+                        chainLog += "Paso $chainSteps: ${call.name}(${call.args}) → $result\n"
+                        aiManager.resetChat()
+                        if (chainSteps >= MAX_CHAIN_STEPS) {
+                            messages.add(
+                                ChatMessage(
+                                    System.nanoTime(),
+                                    MessageRole.ASSISTANT,
+                                    "Alcancé el límite de $MAX_CHAIN_STEPS acciones seguidas en una sola tarea. " +
+                                        "Dime cómo continúo o pídeme lo siguiente."
+                                )
+                            )
+                        } else {
+                            // La IA recibe los resultados y decide si encadena otra herramienta o responde
+                            val followUp = "Solicitud original del usuario: $lastUserRequest\n" +
+                                "Acciones ya ejecutadas y sus resultados reales:\n${chainLog}\n" +
+                                "Si necesitas otra herramienta para completar la tarea, invócala ahora. " +
+                                "Si ya terminaste, responde en español resumiendo brevemente lo hecho y el resultado."
+                            consumeStream(followUp)
                         }
                     } catch (e: Exception) {
-                        // El resultado de la herramienta ya quedó visible
+                        messages.add(
+                            ChatMessage(
+                                System.nanoTime(),
+                                MessageRole.ASSISTANT,
+                                "⚠️ Error: ${e.message ?: "fallo desconocido"}",
+                                isError = true
+                            )
+                        )
                     } finally {
                         isSending = false
                     }
@@ -584,15 +617,17 @@ fun ChatScreen(
             },
             onDismiss = {
                 showConfirm = false
+                pendingCall = null
+                chainLog = ""
+                chainSteps = 0
                 aiManager.resetChat()
                 messages.add(
                     ChatMessage(
                         System.nanoTime(),
                         MessageRole.TOOL,
-                        "Acción cancelada: ${toolLabel(pendingCall?.name ?: "")}"
+                        "Acción cancelada: ${toolLabel(call.name)}"
                     )
                 )
-                pendingCall = null
             }
         )
     }
@@ -702,7 +737,9 @@ fun MessageBubble(msg: ChatMessage) {
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (msg.role == MessageRole.ASSISTANT && !msg.isError) {
+                if (isTool) {
+                    ToolBubble(msg.text)
+                } else if (msg.role == MessageRole.ASSISTANT && !msg.isError) {
                     RichText(msg.text, fg)
                     if (msg.text.length > 24) {
                         Spacer(Modifier.height(6.dp))
@@ -712,9 +749,48 @@ fun MessageBubble(msg: ChatMessage) {
                     Text(
                         text = msg.text,
                         color = fg,
-                        fontSize = if (isTool) 13.sp else 15.sp
+                        fontSize = 15.sp
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ToolBubble(text: String) {
+    val clipboard = LocalClipboardManager.current
+    val idx = text.indexOf(" → ")
+    val title = if (idx >= 0) text.substring(0, idx) else text
+    val body = if (idx >= 0) text.substring(idx + 3) else ""
+    Column {
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        if (body.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = body,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 17.sp
+            )
+            if (text.length > 30) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "⧉ Copiar resultado",
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { clipboard.setText(AnnotatedString(body)) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
             }
         }
     }
@@ -945,7 +1021,7 @@ fun ConfirmToolDialog(call: FunctionCallPart, onConfirm: () -> Unit, onDismiss: 
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "¿Permitir esta acción?",
+                    "Se ejecutará con permisos de Shizuku/Termux. ¿Permitir esta acción?",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -995,7 +1071,42 @@ fun SettingsDialog(
                     singleLine = true,
                     placeholder = { Text(ApiKeyStore.DEFAULT_MODEL) }
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "gemini-3.5-flash-lite",
+                        "gemini-3.5-flash",
+                        "gemini-3.5-pro"
+                    ).forEach { preset ->
+                        Surface(
+                            onClick = { draftModel = preset },
+                            shape = RoundedCornerShape(50),
+                            color = if (draftModel == preset) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Text(
+                                preset.removePrefix("gemini-"),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "19 herramientas disponibles: sistema, archivos, web y GitHub.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 TextButton(onClick = {
                     onClearChat()
                     onDismiss()
@@ -1026,12 +1137,22 @@ private fun toolLabel(name: String): String = when (name) {
     "setVolume" -> "Ajustar volumen"
     "setBrightness" -> "Ajustar brillo"
     "getDeviceStatus" -> "Consultar estado del dispositivo"
+    "openApp" -> "Abrir aplicación"
+    "listInstalledApps" -> "Listar apps instaladas"
+    "uninstallApp" -> "Desinstalar aplicación"
+    "setWifi" -> "Cambiar WiFi"
+    "takeScreenshot" -> "Tomar captura de pantalla"
+    "runShellCommand" -> "Ejecutar comando del sistema"
+    "runTermuxCommand" -> "Ejecutar comando en Termux"
     "gitClone" -> "Clonar repositorio"
     "downloadFile" -> "Descargar archivo"
     "installApp" -> "Instalar aplicación"
-    "runShellCommand" -> "Ejecutar comando del sistema"
-    "runTermuxCommand" -> "Ejecutar comando en Termux"
-    "openApp" -> "Abrir aplicación"
+    "listDirectory" -> "Listar directorio"
+    "readFile" -> "Leer archivo"
+    "webSearch" -> "Buscar en internet"
+    "fetchUrl" -> "Leer página web"
+    "githubProfile" -> "Consultar perfil de GitHub"
+    "searchRepos" -> "Buscar repositorios en GitHub"
     else -> name
 }
 
@@ -1041,6 +1162,13 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "setVolume" -> systemManager.setVolume(call.args["level"]?.toIntOrNull() ?: 50)
             "setBrightness" -> systemManager.setBrightness(call.args["level"]?.toIntOrNull() ?: 50)
             "getDeviceStatus" -> systemManager.getDeviceStatus()
+            "openApp" -> systemManager.openApp(call.args["packageName"].orEmpty())
+            "listInstalledApps" -> systemManager.listApps()
+            "uninstallApp" -> systemManager.uninstallApp(call.args["packageName"].orEmpty())
+            "setWifi" -> systemManager.setWifi((call.args["enabled"]?.toIntOrNull() ?: 0) != 0)
+            "takeScreenshot" -> systemManager.screenshot()
+            "runShellCommand" -> systemManager.runShellCommand(call.args["command"].orEmpty())
+            "runTermuxCommand" -> systemManager.runTermuxCommand(call.args["command"].orEmpty())
             "gitClone" -> systemManager.gitClone(
                 call.args["repoUrl"].orEmpty(),
                 call.args["dest"].orEmpty()
@@ -1050,9 +1178,12 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
                 call.args["fileName"].orEmpty()
             )
             "installApp" -> systemManager.installApp(call.args["apkPath"].orEmpty())
-            "runShellCommand" -> systemManager.runShellCommand(call.args["command"].orEmpty())
-            "runTermuxCommand" -> systemManager.runTermuxCommand(call.args["command"].orEmpty())
-            "openApp" -> systemManager.openApp(call.args["packageName"].orEmpty())
+            "listDirectory" -> systemManager.listDirectory(call.args["path"].orEmpty())
+            "readFile" -> systemManager.readFile(call.args["path"].orEmpty())
+            "webSearch" -> systemManager.webSearch(call.args["query"].orEmpty())
+            "fetchUrl" -> systemManager.fetchUrl(call.args["url"].orEmpty())
+            "githubProfile" -> systemManager.githubUser(call.args["username"].orEmpty())
+            "searchRepos" -> systemManager.githubRepos(call.args["query"].orEmpty())
             else -> "Herramienta desconocida: ${call.name}"
         }
     }

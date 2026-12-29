@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 class AIManager(apiKey: String, modelName: String) {
 
-    // Herramientas que la IA puede invocar (Gemini Tool Calling)
+    // ===== Herramientas de control del dispositivo =====
     private val volumeTool = defineFunction(
         name = "setVolume",
         description = "Ajusta el volumen multimedia del teléfono",
@@ -29,8 +29,49 @@ class AIManager(apiKey: String, modelName: String) {
 
     private val statusTool = defineFunction(
         name = "getDeviceStatus",
-        description = "Consulta el estado del dispositivo: volumen, batería, red y Shizuku"
+        description = "Consulta el estado del dispositivo: volumen, batería, red, Shizuku y versión de Android"
     ) { JSONObject().put("status", "ok") }
+
+    private val openAppTool = defineFunction(
+        name = "openApp",
+        description = "Abre una aplicación instalada por su nombre de paquete",
+        arg1 = Schema.str("packageName", "Paquete de la app, por ejemplo com.google.android.youtube")
+    ) { packageName -> JSONObject().put("status", "ok").put("packageName", packageName) }
+
+    private val listInstalledAppsTool = defineFunction(
+        name = "listInstalledApps",
+        description = "Lista las aplicaciones de usuario instaladas en el dispositivo"
+    ) { JSONObject().put("status", "ok") }
+
+    private val uninstallAppTool = defineFunction(
+        name = "uninstallApp",
+        description = "Desinstala una aplicación usando Shizuku",
+        arg1 = Schema.str("packageName", "Paquete de la app a desinstalar")
+    ) { packageName -> JSONObject().put("status", "ok").put("packageName", packageName) }
+
+    private val setWifiTool = defineFunction(
+        name = "setWifi",
+        description = "Activa o desactiva el WiFi usando Shizuku",
+        arg1 = Schema.int("enabled", "1 para activar, 0 para desactivar")
+    ) { enabled -> JSONObject().put("status", "ok").put("enabled", enabled) }
+
+    private val screenshotTool = defineFunction(
+        name = "takeScreenshot",
+        description = "Toma una captura de pantalla y la guarda en /sdcard/Download usando Shizuku"
+    ) { JSONObject().put("status", "ok") }
+
+    // ===== Herramientas de archivos y terminal =====
+    private val shellTool = defineFunction(
+        name = "runShellCommand",
+        description = "Ejecuta un comando de shell Android (adb shell) usando Shizuku",
+        arg1 = Schema.str("command", "Comando de shell a ejecutar")
+    ) { command -> JSONObject().put("status", "ok").put("command", command) }
+
+    private val termuxTool = defineFunction(
+        name = "runTermuxCommand",
+        description = "Ejecuta un comando en Termux",
+        arg1 = Schema.str("command", "Comando de Termux a ejecutar")
+    ) { command -> JSONObject().put("status", "ok").put("command", command) }
 
     private val gitCloneTool = defineFunction(
         name = "gitClone",
@@ -52,23 +93,42 @@ class AIManager(apiKey: String, modelName: String) {
         arg1 = Schema.str("apkPath", "Ruta absoluta al APK")
     ) { apkPath -> JSONObject().put("status", "ok").put("apkPath", apkPath) }
 
-    private val shellTool = defineFunction(
-        name = "runShellCommand",
-        description = "Ejecuta un comando de shell Android (adb shell) usando Shizuku",
-        arg1 = Schema.str("command", "Comando de shell a ejecutar")
-    ) { command -> JSONObject().put("status", "ok").put("command", command) }
+    private val listDirectoryTool = defineFunction(
+        name = "listDirectory",
+        description = "Lista archivos y carpetas de un directorio usando Shizuku",
+        arg1 = Schema.str("path", "Ruta del directorio, por ejemplo /sdcard/Download")
+    ) { path -> JSONObject().put("status", "ok").put("path", path) }
 
-    private val termuxTool = defineFunction(
-        name = "runTermuxCommand",
-        description = "Ejecuta un comando en Termux",
-        arg1 = Schema.str("command", "Comando de Termux a ejecutar")
-    ) { command -> JSONObject().put("status", "ok").put("command", command) }
+    private val readFileTool = defineFunction(
+        name = "readFile",
+        description = "Lee el contenido de un archivo de texto (máximo 4000 caracteres) usando Shizuku",
+        arg1 = Schema.str("path", "Ruta absoluta del archivo")
+    ) { path -> JSONObject().put("status", "ok").put("path", path) }
 
-    private val openAppTool = defineFunction(
-        name = "openApp",
-        description = "Abre una aplicación instalada por su nombre de paquete",
-        arg1 = Schema.str("packageName", "Paquete de la app, por ejemplo com.google.android.youtube")
-    ) { packageName -> JSONObject().put("status", "ok").put("packageName", packageName) }
+    // ===== Herramientas de internet =====
+    private val webSearchTool = defineFunction(
+        name = "webSearch",
+        description = "Busca información actual en internet (DuckDuckGo) y devuelve títulos, URLs y fragmentos",
+        arg1 = Schema.str("query", "Consulta de búsqueda")
+    ) { query -> JSONObject().put("status", "ok").put("query", query) }
+
+    private val fetchUrlTool = defineFunction(
+        name = "fetchUrl",
+        description = "Descarga una página web y devuelve su texto limpio para analizarlo",
+        arg1 = Schema.str("url", "URL http o https de la página")
+    ) { url -> JSONObject().put("status", "ok").put("url", url) }
+
+    private val githubProfileTool = defineFunction(
+        name = "githubProfile",
+        description = "Consulta el perfil de GitHub de un usuario y sus repositorios recientes",
+        arg1 = Schema.str("username", "Nombre de usuario de GitHub")
+    ) { username -> JSONObject().put("status", "ok").put("username", username) }
+
+    private val githubSearchTool = defineFunction(
+        name = "searchRepos",
+        description = "Busca repositorios en GitHub ordenados por estrellas",
+        arg1 = Schema.str("query", "Términos de búsqueda, por ejemplo 'android compose chat'")
+    ) { query -> JSONObject().put("status", "ok").put("query", query) }
 
     private val model = GenerativeModel(
         modelName = modelName,
@@ -79,23 +139,38 @@ class AIManager(apiKey: String, modelName: String) {
                     volumeTool,
                     brightnessTool,
                     statusTool,
+                    openAppTool,
+                    listInstalledAppsTool,
+                    uninstallAppTool,
+                    setWifiTool,
+                    screenshotTool,
+                    shellTool,
+                    termuxTool,
                     gitCloneTool,
                     downloadTool,
                     installAppTool,
-                    shellTool,
-                    termuxTool,
-                    openAppTool
+                    listDirectoryTool,
+                    readFileTool,
+                    webSearchTool,
+                    fetchUrlTool,
+                    githubProfileTool,
+                    githubSearchTool
                 )
             )
         ),
         systemInstruction = content {
             text(
-                "Eres SuperAgent, un agente autónomo de Android con acceso a Shizuku y Termux. " +
-                    "Puedes controlar el volumen, brillo, abrir apps, ejecutar comandos, descargar archivos, " +
-                    "clonar repositorios e instalar APKs usando las herramientas provistas. " +
-                    "Cuando el usuario pida una acción, invoca la herramienta adecuada; el usuario confirmará antes de ejecutarse. " +
+                "Eres SuperAgent, un agente autónomo de Android con 19 herramientas: control del dispositivo " +
+                    "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
+                    "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
+                    "listar directorios y leer archivos) e internet (búsqueda web, leer URLs, perfil de GitHub y " +
+                    "buscar repositorios de GitHub). " +
+                    "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
+                    "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
+                    "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +
+                    "Nunca inventes resultados: si una herramienta falla, informa el error real y propón alternativa. " +
                     "Responde siempre en español, sé claro, directo y útil. " +
-                    "Cuando escribas código, usa bloques de código con ```lenguaje y escribe código limpio y completo."
+                    "Cuando escribas código, usa bloques con ```lenguaje y escribe código limpio y completo."
             )
         }
     )
