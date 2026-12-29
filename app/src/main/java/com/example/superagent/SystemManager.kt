@@ -410,7 +410,7 @@ class SystemManager(private val context: Context) {
         if (text.isBlank()) return "Error: texto vacío para el portapapeles."
         return try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.primaryClip = ClipData.newPlainText("superagent", text)
+            cm.setPrimaryClip(ClipData.newPlainText("superagent", text))
             "Copiado al portapapeles (${text.length} caracteres)"
         } catch (e: Exception) {
             "Error escribiendo portapapeles: ${e.message}"
