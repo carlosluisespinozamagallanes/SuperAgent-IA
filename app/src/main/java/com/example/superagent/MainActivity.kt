@@ -1441,4 +1441,3 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "Responde en español invocando la función corregida, o explicando la imposibilidad."
     }
 }
-}
