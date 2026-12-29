@@ -105,6 +105,13 @@ class AIManager(apiKey: String, modelName: String) {
         arg1 = Schema.str("path", "Ruta absoluta del archivo")
     ) { path -> JSONObject().put("status", "ok").put("path", path) }
 
+    private val writeFileTool = defineFunction(
+        name = "writeFile",
+        description = "Crea o sobrescribe un archivo de texto (código, scripts, notas) en una ruta del dispositivo usando Shizuku",
+        arg1 = Schema.str("path", "Ruta absoluta del archivo, por ejemplo /sdcard/Download/script.sh"),
+        arg2 = Schema.str("content", "Contenido completo del archivo")
+    ) { path, content -> JSONObject().put("status", "ok").put("path", path).put("content", content) }
+
     // ===== Herramientas de internet =====
     private val webSearchTool = defineFunction(
         name = "webSearch",
@@ -151,6 +158,7 @@ class AIManager(apiKey: String, modelName: String) {
                     installAppTool,
                     listDirectoryTool,
                     readFileTool,
+                    writeFileTool,
                     webSearchTool,
                     fetchUrlTool,
                     githubProfileTool,
@@ -160,11 +168,11 @@ class AIManager(apiKey: String, modelName: String) {
         ),
         systemInstruction = content {
             text(
-                "Eres SuperAgent, un agente autónomo de Android con 19 herramientas: control del dispositivo " +
+                "Eres SuperAgent, un agente autónomo de Android con 20 herramientas: control del dispositivo " +
                     "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
                     "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
-                    "listar directorios y leer archivos) e internet (búsqueda web, leer URLs, perfil de GitHub y " +
-                    "buscar repositorios de GitHub). " +
+                    "listar directorios, leer y escribir archivos) e internet (búsqueda web, leer URLs, perfil de " +
+                    "GitHub y buscar repositorios de GitHub). " +
                     "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
                     "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
                     "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +

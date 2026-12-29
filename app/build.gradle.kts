@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.superagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "3.0"
+        versionCode = 10
+        versionName = "3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

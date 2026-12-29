@@ -345,6 +345,27 @@ class SystemManager(private val context: Context) {
         return runShellCommand("head -c 4000 '$p' 2>&1")
     }
 
+    fun writeFile(path: String, content: String): String {
+        val p = path.trim().replace("'", "")
+        if (p.isBlank()) return "Error: ruta vacía."
+        return try {
+            val b64 = android.util.Base64.encodeToString(
+                content.toByteArray(Charsets.UTF_8),
+                android.util.Base64.NO_WRAP
+            )
+            val out = runShellCommand(
+                "mkdir -p \"$(dirname '$p')\" && echo '$b64' | base64 -d > '$p' && echo OK"
+            )
+            if (out.contains("OK")) {
+                "Archivo escrito en $p (${content.toByteArray(Charsets.UTF_8).size} bytes)"
+            } else {
+                "No pude escribir el archivo: $out"
+            }
+        } catch (e: Exception) {
+            "Error escribiendo archivo: ${e.message}"
+        }
+    }
+
     fun listApps(): String = runShellCommand("pm list packages -3 | sed 's/package://g' | sort | head -50")
 
     fun uninstallApp(packageName: String): String {

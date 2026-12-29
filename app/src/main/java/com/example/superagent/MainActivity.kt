@@ -1,8 +1,14 @@
 package com.example.superagent
 
+import android.Manifest
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -39,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -293,6 +300,42 @@ fun ChatScreen(
     var chainSteps by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val text = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+        if (!text.isNullOrBlank()) input = text
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla con SuperAgent…")
+                }
+                speechLauncher.launch(intent)
+            } catch (e: Exception) {
+                Toast.makeText(
+                    context,
+                    "No hay reconocimiento de voz disponible",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            Toast.makeText(context, "Permiso de micrófono denegado", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val shizukuReady = remember(statusTick) { systemManager.isShizukuReady() }
     val termuxReady = remember(statusTick) { systemManager.isTermuxInstalled() }
@@ -482,7 +525,7 @@ fun ChatScreen(
                 Text("¿Qué hacemos hoy?", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "19 herramientas · Shizuku · Termux · Web · GitHub",
+                    "20 herramientas · Shizuku · Termux · Web · GitHub",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.SemiBold,
@@ -548,6 +591,16 @@ fun ChatScreen(
                 shape = RoundedCornerShape(24.dp),
                 maxLines = 4,
                 enabled = !isSending,
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        enabled = !isSending
+                    ) {
+                        Text("🎤", fontSize = 18.sp)
+                    }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send(input) })
             )
@@ -1102,7 +1155,7 @@ fun SettingsDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "19 herramientas disponibles: sistema, archivos, web y GitHub.",
+                    "20 herramientas disponibles: sistema, archivos, web y GitHub.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1149,6 +1202,7 @@ private fun toolLabel(name: String): String = when (name) {
     "installApp" -> "Instalar aplicación"
     "listDirectory" -> "Listar directorio"
     "readFile" -> "Leer archivo"
+    "writeFile" -> "Escribir archivo"
     "webSearch" -> "Buscar en internet"
     "fetchUrl" -> "Leer página web"
     "githubProfile" -> "Consultar perfil de GitHub"
@@ -1180,6 +1234,10 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "installApp" -> systemManager.installApp(call.args["apkPath"].orEmpty())
             "listDirectory" -> systemManager.listDirectory(call.args["path"].orEmpty())
             "readFile" -> systemManager.readFile(call.args["path"].orEmpty())
+            "writeFile" -> systemManager.writeFile(
+                call.args["path"].orEmpty(),
+                call.args["content"].orEmpty()
+            )
             "webSearch" -> systemManager.webSearch(call.args["query"].orEmpty())
             "fetchUrl" -> systemManager.fetchUrl(call.args["url"].orEmpty())
             "githubProfile" -> systemManager.githubUser(call.args["username"].orEmpty())
