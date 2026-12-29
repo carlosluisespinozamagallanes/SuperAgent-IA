@@ -1,5 +1,7 @@
 package com.example.superagent
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -391,5 +393,60 @@ class SystemManager(private val context: Context) {
         val path = "/sdcard/Download/screenshot_${System.currentTimeMillis()}.png"
         val out = runShellCommand("screencap -p $path && echo OK")
         return if (out.contains("OK")) "Captura guardada en $path" else "No pude tomar la captura: $out"
+    }
+
+    // ===== Portapapeles =====
+    fun clipboardRead(): String {
+        return try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.text
+            if (text.isNullOrBlank()) "El portapapeles está vacío." else "Portapapeles: $text"
+        } catch (e: Exception) {
+            "Error leyendo portapapeles: ${e.message}"
+        }
+    }
+
+    fun clipboardWrite(text: String): String {
+        if (text.isBlank()) return "Error: texto vacío para el portapapeles."
+        return try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.primaryClip = ClipData.newPlainText("superagent", text)
+            "Copiado al portapapeles (${text.length} caracteres)"
+        } catch (e: Exception) {
+            "Error escribiendo portapapeles: ${e.message}"
+        }
+    }
+
+    // ===== Abrir URL / compartir =====
+    fun openUrl(url: String): String {
+        val u = url.trim()
+        if (u.isBlank()) return "Error: URL vacía."
+        val uu = if (u.startsWith("http://") || u.startsWith("https://")) u else "https://$u"
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                data = android.net.Uri.parse(uu)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            context.startActivity(intent)
+            "Abriendo $uu"
+        } catch (e: Exception) {
+            "Error abriendo URL: ${e.message}"
+        }
+    }
+
+    fun shareText(text: String, title: String = "SuperAgent"): String {
+        if (text.isBlank()) return "Error: nada que compartir."
+        return try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            context.startActivity(Intent.createChooser(intent, title))
+            "Abriendo menú de compartir."
+        } catch (e: Exception) {
+            "Error al compartir: ${e.message}"
+        }
     }
 }

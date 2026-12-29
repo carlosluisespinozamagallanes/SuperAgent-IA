@@ -157,6 +157,31 @@ class AIManager(apiKey: String, modelName: String) {
         JSONObject().put("status", "ok").put("to", to).put("subject", subject).put("body", body)
     }
 
+    // ===== Herramientas de portapapeles y sistema =====
+    private val clipboardReadTool = defineFunction(
+        name = "clipboardRead",
+        description = "Lee el texto actual del portapapeles del dispositivo"
+    ) { JSONObject().put("status", "ok") }
+
+    private val clipboardWriteTool = defineFunction(
+        name = "clipboardWrite",
+        description = "Copia un texto al portapapeles del dispositivo",
+        arg1 = Schema.str("text", "Texto a copiar al portapapeles")
+    ) { text -> JSONObject().put("status", "ok").put("text", text) }
+
+    private val openUrlTool = defineFunction(
+        name = "openUrl",
+        description = "Abre una URL en el navegador del dispositivo",
+        arg1 = Schema.str("url", "URL completa http o https")
+    ) { url -> JSONObject().put("status", "ok").put("url", url) }
+
+    private val shareTextTool = defineFunction(
+        name = "shareText",
+        description = "Abre el menú de compartir de Android para enviar un texto",
+        arg1 = Schema.str("text", "Texto a compartir"),
+        arg2 = Schema.str("title", "Título del menú de compartir")
+    ) { text, title -> JSONObject().put("status", "ok").put("text", text).put("title", title) }
+
     private val model = GenerativeModel(
         modelName = modelName,
         apiKey = apiKey,
@@ -184,20 +209,29 @@ class AIManager(apiKey: String, modelName: String) {
                     githubProfileTool,
                     githubSearchTool,
                     readGmailTool,
-                    sendEmailTool
+                    sendEmailTool,
+                    clipboardReadTool,
+                    clipboardWriteTool,
+                    openUrlTool,
+                    shareTextTool
                 )
             )
         ),
         systemInstruction = content {
             text(
-                "Eres SuperAgent, un agente autónomo de Android con 22 herramientas: control del dispositivo " +
+                "Eres SuperAgent, un agente autónomo de Android con 26 herramientas: control del dispositivo " +
                     "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
                     "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
                     "listar directorios, leer y escribir archivos), internet (búsqueda web, leer URLs, perfil de " +
-                    "GitHub y buscar repositorios de GitHub) y Gmail (leer correos recientes y enviar correos). " +
+                    "GitHub y buscar repositorios de GitHub), Gmail (leer correos recientes y enviar correos) y " +
+                    "sistema (portapapeles: leer/escribir; abrir URLs en el navegador; compartir texto). " +
+                    "IMPORTANTE: cuando el usuario pida revisar Gmail, buscar información, escribir un archivo, " +
+                    "copiar al portapapeles, abrir un enlace o cualquier acción real del dispositivo, invoca la " +
+                    "herramienta correspondiente en lugar de solo describir qué podrías hacer. " +
                     "Si el usuario pide revisar su Gmail o enviar un correo, usa readGmail o sendEmail. Si Gmail no " +
                     "está configurado, indícale que abra Ajustes (⚙️) y agregue su correo y una contraseña de " +
-                    "aplicación de Google, o abre la app de Gmail con openApp (com.google.android.gm). " +
+                    "aplicación de Google (myaccount.google.com/apppasswords con verificación en 2 pasos), o abre " +
+                    "la app de Gmail con openApp (com.google.android.gm). " +
                     "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
                     "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
                     "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +

@@ -540,7 +540,7 @@ fun ChatScreen(
                 Text("¿Qué hacemos hoy?", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "22 herramientas · Shizuku · Termux · Web · GitHub · Gmail",
+                    "26 herramientas · Shizuku · Termux · Web · GitHub · Gmail · Sistema",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.SemiBold,
@@ -1298,6 +1298,10 @@ private fun toolLabel(name: String): String = when (name) {
     "searchRepos" -> "Buscar repositorios en GitHub"
     "readGmail" -> "Leer correos de Gmail"
     "sendEmail" -> "Enviar correo con Gmail"
+    "clipboardRead" -> "Leer portapapeles"
+    "clipboardWrite" -> "Escribir portapapeles"
+    "openUrl" -> "Abrir enlace"
+    "shareText" -> "Compartir texto"
     else -> name
 }
 
@@ -1342,6 +1346,10 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
                 call.args["subject"].orEmpty(),
                 call.args["body"].orEmpty()
             )
+            "clipboardRead" -> systemManager.clipboardRead()
+            "clipboardWrite" -> systemManager.clipboardWrite(call.args["text"].orEmpty())
+            "openUrl" -> systemManager.openUrl(call.args["url"].orEmpty())
+            "shareText" -> systemManager.shareText(call.args["text"].orEmpty(), call.args["title"].orEmpty())
             else -> "Herramienta desconocida: ${call.name}"
         }
     }
