@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.ai.client.generativeai.type.FunctionCallPart
+import dev.rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -285,6 +286,16 @@ fun ChatScreen(
     val shizukuReady = remember(statusTick) { systemManager.isShizukuReady() }
     val termuxReady = remember(statusTick) { systemManager.isTermuxInstalled() }
 
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+            statusTick++
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        onDispose {
+            Shizuku.removeRequestPermissionResultListener(listener)
+        }
+    }
+
     val suggestions = remember {
         listOf(
             "Sube el volumen al 80%",
@@ -415,6 +426,7 @@ fun ChatScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             StatusPill("Shizuku ${if (shizukuReady) "activo" else "inactivo"}", shizukuReady) {
+                if (!shizukuReady) systemManager.requestShizukuPermission(1001)
                 statusTick++
             }
             StatusPill("Termux ${if (termuxReady) "listo" else "no instalado"}", termuxReady) {

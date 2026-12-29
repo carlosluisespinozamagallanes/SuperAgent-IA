@@ -29,6 +29,16 @@ class SystemManager(private val context: Context) {
         }
     }
 
+    fun requestShizukuPermission(requestCode: Int) {
+        try {
+            if (Shizuku.pingBinder()) {
+                Shizuku.requestPermission(requestCode)
+            }
+        } catch (e: Exception) {
+            // Shizuku no disponible
+        }
+    }
+
     // Cambiar volumen (API estándar, no requiere Shizuku)
     fun setVolume(level: Int): String {
         val safe = level.coerceIn(0, 100)
