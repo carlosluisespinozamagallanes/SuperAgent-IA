@@ -10,6 +10,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
@@ -23,11 +25,11 @@ class SystemManager(private val context: Context) {
 
     private val gmailManager = GmailManager(context)
 
-    fun readGmail(count: Int, unreadOnly: Boolean): String =
-        gmailManager.readGmail(count, unreadOnly)
+    suspend fun readGmail(count: Int, unreadOnly: Boolean): String =
+        withContext(Dispatchers.IO) { gmailManager.readGmail(count, unreadOnly) }
 
-    fun sendEmail(to: String, subject: String, body: String): String =
-        gmailManager.sendEmail(to, subject, body)
+    suspend fun sendEmail(to: String, subject: String, body: String): String =
+        withContext(Dispatchers.IO) { gmailManager.sendEmail(to, subject, body) }
 
     fun isShizukuReady(): Boolean {
         return try {
@@ -57,9 +59,9 @@ class SystemManager(private val context: Context) {
     }
 
     // Cambiar volumen (API estándar, no requiere Shizuku)
-    fun setVolume(level: Int): String {
+    suspend fun setVolume(level: Int): String = withContext(Dispatchers.IO) {
         val safe = level.coerceIn(0, 100)
-        return try {
+        return@withContext try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val target = (safe * maxVolume) / 100
@@ -71,54 +73,57 @@ class SystemManager(private val context: Context) {
     }
 
     // Cambiar brillo de pantalla vía Shizuku
-    fun setBrightness(level: Int): String {
+    suspend fun setBrightness(level: Int): String = withContext(Dispatchers.IO) {
         val safe = level.coerceIn(0, 100)
         val raw = safe * 255 / 100
         val out = runShellCommand("settings put system screen_brightness $raw")
-        return if (out.startsWith("Error")) out else "Brillo ajustado al $safe%"
+        return@withContext if (out.startsWith("Error")) out else "Brillo ajustado al $safe%"
     }
 
     // Ejecutar comando en Shizuku (adb shell)
-    fun runShellCommand(command: String): String {
+    suspend fun runShellCommand(command: String): String {
         if (command.isBlank()) return "Error: comando vacío."
         if (!isShizukuReady()) return "Error: Shizuku no está listo o no tiene permisos."
 
-        return try {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-            val out = StringBuilder()
-            val err = StringBuilder()
-            val outThread = Thread {
-                try {
-                    out.append(process.inputStream.bufferedReader().readText())
-                } catch (_: Exception) {
+        return withContext(Dispatchers.IO) {
+            try {
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val out = StringBuilder()
+                val err = StringBuilder()
+                val outThread = Thread {
+                    try {
+                        out.append(process.inputStream.bufferedReader().readText())
+                    } catch (_: Exception) {
+                    }
                 }
-            }
-            val errThread = Thread {
-                try {
-                    err.append(process.errorStream.bufferedReader().readText())
-                } catch (_: Exception) {
+                val errThread = Thread {
+                    try {
+                        err.append(process.errorStream.bufferedReader().readText())
+                    } catch (_: Exception) {
+                    }
                 }
+                outThread.start()
+                errThread.start()
+                val finished = process.waitFor(25, TimeUnit.SECONDS)
+                if (!finished) {
+                    process.destroy()
+                    try { process.destroyForcibly() } catch (_: Exception) {}
+                    return@withContext "Error: tiempo de espera agotado (25s) ejecutando el comando."
+                }
+                outThread.join(1500)
+                errThread.join(1500)
+                val result = out.toString().trim().ifEmpty { err.toString().trim() }
+                result.ifEmpty { "Comando ejecutado sin salida." }
+            } catch (e: Exception) {
+                "Error ejecutando comando: ${e.message}"
             }
-            outThread.start()
-            errThread.start()
-            val finished = process.waitFor(25, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroy()
-                return "Error: tiempo de espera agotado (25s) ejecutando el comando."
-            }
-            outThread.join(1500)
-            errThread.join(1500)
-            val result = out.toString().trim().ifEmpty { err.toString().trim() }
-            result.ifEmpty { "Comando ejecutado sin salida." }
-        } catch (e: Exception) {
-            "Error ejecutando comando: ${e.message}"
         }
     }
 
     // Enviar comando a Termux
-    fun runTermuxCommand(command: String): String {
-        if (command.isBlank()) return "Error: comando vacío."
-        return try {
+    suspend fun runTermuxCommand(command: String): String = withContext(Dispatchers.IO) {
+        if (command.isBlank()) return@withContext "Error: comando vacío."
+        return@withContext try {
             val intent = Intent("com.termux.RUN_COMMAND")
             intent.setClassName("com.termux", "com.termux.app.RunCommandService")
             intent.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
@@ -132,37 +137,37 @@ class SystemManager(private val context: Context) {
     }
 
     // Clonar repositorio de GitHub usando Termux
-    fun gitClone(repoUrl: String, dest: String): String {
-        if (repoUrl.isBlank()) return "Error: URL de repositorio vacía."
+    suspend fun gitClone(repoUrl: String, dest: String): String = withContext(Dispatchers.IO) {
+        if (repoUrl.isBlank()) return@withContext "Error: URL de repositorio vacía."
         val safeDest = dest.ifBlank { "repo_clonado" }.replace(" ", "_")
         runTermuxCommand("git clone '$repoUrl' /sdcard/Download/$safeDest")
-        return "Clonación enviada a Termux: $repoUrl → /sdcard/Download/$safeDest"
+        return@withContext "Clonación enviada a Termux: $repoUrl → /sdcard/Download/$safeDest"
     }
 
     // Descargar archivo usando Termux
-    fun downloadFile(url: String, fileName: String): String {
-        if (url.isBlank()) return "Error: URL vacía."
+    suspend fun downloadFile(url: String, fileName: String): String = withContext(Dispatchers.IO) {
+        if (url.isBlank()) return@withContext "Error: URL vacía."
         val safeName = fileName.ifBlank { "archivo_descargado" }.replace(" ", "_")
         runTermuxCommand("curl -L '$url' -o '/sdcard/Download/$safeName'")
-        return "Descarga enviada a Termux: $url → /sdcard/Download/$safeName"
+        return@withContext "Descarga enviada a Termux: $url → /sdcard/Download/$safeName"
     }
 
     // Instalar APK vía Shizuku
-    fun installApp(apkPath: String): String {
-        if (apkPath.isBlank()) return "Error: ruta del APK vacía."
-        return runShellCommand("pm install -r $apkPath")
+    suspend fun installApp(apkPath: String): String = withContext(Dispatchers.IO) {
+        if (apkPath.isBlank()) return@withContext "Error: ruta del APK vacía."
+        return@withContext runShellCommand("pm install -r $apkPath")
     }
 
     // Abrir una app vía Shizuku
-    fun openApp(packageName: String): String {
-        if (packageName.isBlank()) return "Error: paquete vacío."
+    suspend fun openApp(packageName: String): String = withContext(Dispatchers.IO) {
+        if (packageName.isBlank()) return@withContext "Error: paquete vacío."
         val out = runShellCommand("monkey -p $packageName -c android.intent.category.LAUNCHER 1")
-        return if (out.contains("No activities found")) "No pude abrir $packageName (¿está instalada?)" else "Abriendo $packageName"
+        return@withContext if (out.contains("No activities found")) "No pude abrir $packageName (¿está instalada?)" else "Abriendo $packageName"
     }
 
     // Estado del dispositivo
-    fun getDeviceStatus(): String {
-        return try {
+    suspend fun getDeviceStatus(): String = withContext(Dispatchers.IO) {
+        return@withContext try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val curVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -190,9 +195,9 @@ class SystemManager(private val context: Context) {
 
     // ===== Red / Web =====
 
-    private fun httpGet(urlString: String): String {
+    private suspend fun httpGet(urlString: String): String = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
-        return try {
+        return@withContext try {
             val url = URL(urlString)
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -242,12 +247,12 @@ class SystemManager(private val context: Context) {
     }
 
     // Buscar en la web (DuckDuckGo HTML)
-    fun webSearch(query: String): String {
-        if (query.isBlank()) return "Error: consulta vacía."
-        return try {
+    suspend fun webSearch(query: String): String = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext "Error: consulta vacía."
+        return@withContext try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val html = httpGet("https://html.duckduckgo.com/html/?q=$encoded")
-            if (html.startsWith("Error") || html.startsWith("HTTP ")) return html.take(300)
+            if (html.startsWith("Error") || html.startsWith("HTTP ")) return@withContext html.take(300)
             val anchorRegex = Regex("<a([^>]*class=\"result__a\"[^>]*)>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
             val hrefRegex = Regex("href=\"([^\"]+)\"")
             val snippetRegex = Regex("class=\"result__snippet\"[^>]*>(.*?)</(?:a|div)>", RegexOption.DOT_MATCHES_ALL)
@@ -261,7 +266,7 @@ class SystemManager(private val context: Context) {
                     val snippet = snippets.getOrNull(i) ?: ""
                     sb.append("${i + 1}. $title\n   $href\n   $snippet\n")
                 }
-                return sb.toString().trim()
+                return@withContext sb.toString().trim()
             }
             // Fallback: versión lite de DuckDuckGo
             val lite = httpGet("https://lite.duckduckgo.com/lite/?q=$encoded")
@@ -278,7 +283,7 @@ class SystemManager(private val context: Context) {
                         val snippet = liteSnippets.getOrNull(i) ?: ""
                         sb.append("${i + 1}. $title\n   $href\n   $snippet\n")
                     }
-                    return sb.toString().trim()
+                    return@withContext sb.toString().trim()
                 }
             }
             "Sin resultados para la búsqueda."
@@ -288,23 +293,23 @@ class SystemManager(private val context: Context) {
     }
 
     // Leer una URL y devolver su texto
-    fun fetchUrl(url: String): String {
-        if (url.isBlank()) return "Error: URL vacía."
+    suspend fun fetchUrl(url: String): String = withContext(Dispatchers.IO) {
+        if (url.isBlank()) return@withContext "Error: URL vacía."
         val raw = httpGet(url.trim())
-        if (raw.startsWith("Error") || raw.startsWith("HTTP ")) return raw.take(500)
+        if (raw.startsWith("Error") || raw.startsWith("HTTP ")) return@withContext raw.take(500)
         val text = stripHtml(raw)
-        return (if (text.length > 4000) text.take(4000) + "… (truncado)" else text)
+        return@withContext (if (text.length > 4000) text.take(4000) + "… (truncado)" else text)
             .ifEmpty { "La página no tiene texto visible." }
     }
 
     // ===== GitHub =====
 
-    fun githubUser(username: String): String {
+    suspend fun githubUser(username: String): String = withContext(Dispatchers.IO) {
         val user = username.trim().removePrefix("@")
-        if (user.isBlank()) return "Error: usuario vacío."
-        val profileRaw = httpGet("https://api.github.com/users/$user")
-        if (!profileRaw.startsWith("{")) return "No pude obtener el perfil: ${profileRaw.take(200)}"
-        return try {
+        if (user.isBlank()) return@withContext "Error: usuario vacío."
+        return@withContext try {
+            val profileRaw = httpGet("https://api.github.com/users/$user")
+            if (!profileRaw.startsWith("{")) return@withContext "No pude obtener el perfil: ${profileRaw.take(200)}"
             val o = JSONObject(profileRaw)
             val sb = StringBuilder()
             sb.append("Usuario: ${o.optString("login")}\n")
@@ -327,12 +332,12 @@ class SystemManager(private val context: Context) {
         }
     }
 
-    fun githubRepos(query: String): String {
-        if (query.isBlank()) return "Error: consulta vacía."
+    suspend fun githubRepos(query: String): String = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext "Error: consulta vacía."
         val encoded = URLEncoder.encode(query, "UTF-8")
         val raw = httpGet("https://api.github.com/search/repositories?q=$encoded&sort=stars&order=desc&per_page=5")
-        if (!raw.startsWith("{")) return "Error de GitHub: ${raw.take(200)}"
-        return try {
+        if (!raw.startsWith("{")) return@withContext "Error de GitHub: ${raw.take(200)}"
+        return@withContext try {
             val root = JSONObject(raw)
             val items = root.optJSONArray("items") ?: JSONArray()
             val sb = StringBuilder()
@@ -348,21 +353,21 @@ class SystemManager(private val context: Context) {
 
     // ===== Archivos y apps =====
 
-    fun listDirectory(path: String): String {
+    suspend fun listDirectory(path: String): String = withContext(Dispatchers.IO) {
         val p = path.trim().ifBlank { "/sdcard" }.replace("'", "")
-        return runShellCommand("ls -la '$p' 2>&1 | head -60")
+        return@withContext runShellCommand("ls -la '$p' 2>&1 | head -60")
     }
 
-    fun readFile(path: String): String {
+    suspend fun readFile(path: String): String = withContext(Dispatchers.IO) {
         val p = path.trim().replace("'", "")
-        if (p.isBlank()) return "Error: ruta vacía."
-        return runShellCommand("head -c 4000 '$p' 2>&1")
+        if (p.isBlank()) return@withContext "Error: ruta vacía."
+        return@withContext runShellCommand("head -c 4000 '$p' 2>&1")
     }
 
-    fun writeFile(path: String, content: String): String {
+    suspend fun writeFile(path: String, content: String): String = withContext(Dispatchers.IO) {
         val p = path.trim().replace("'", "")
-        if (p.isBlank()) return "Error: ruta vacía."
-        return try {
+        if (p.isBlank()) return@withContext "Error: ruta vacía."
+        return@withContext try {
             val b64 = android.util.Base64.encodeToString(
                 content.toByteArray(Charsets.UTF_8),
                 android.util.Base64.NO_WRAP
@@ -380,28 +385,28 @@ class SystemManager(private val context: Context) {
         }
     }
 
-    fun listApps(): String = runShellCommand("pm list packages -3 | sed 's/package://g' | sort | head -50")
+    suspend fun listApps(): String = runShellCommand("pm list packages -3 | sed 's/package://g' | sort | head -50")
 
-    fun uninstallApp(packageName: String): String {
+    suspend fun uninstallApp(packageName: String): String = withContext(Dispatchers.IO) {
         val pkg = packageName.trim()
-        if (pkg.isBlank()) return "Error: paquete vacío."
-        return runShellCommand("pm uninstall $pkg")
+        if (pkg.isBlank()) return@withContext "Error: paquete vacío."
+        return@withContext runShellCommand("pm uninstall $pkg")
     }
 
-    fun setWifi(enabled: Boolean): String {
+    suspend fun setWifi(enabled: Boolean): String = withContext(Dispatchers.IO) {
         val out = runShellCommand("svc wifi ${if (enabled) "enable" else "disable"}")
-        return if (out.startsWith("Error")) out else "WiFi ${if (enabled) "activado" else "desactivado"} (puede tardar unos segundos)"
+        return@withContext if (out.startsWith("Error")) out else "WiFi ${if (enabled) "activado" else "desactivado"} (puede tardar unos segundos)"
     }
 
-    fun screenshot(): String {
+    suspend fun screenshot(): String = withContext(Dispatchers.IO) {
         val path = "/sdcard/Download/screenshot_${System.currentTimeMillis()}.png"
         val out = runShellCommand("screencap -p $path && echo OK")
-        return if (out.contains("OK")) "Captura guardada en $path" else "No pude tomar la captura: $out"
+        return@withContext if (out.contains("OK")) "Captura guardada en $path" else "No pude tomar la captura: $out"
     }
 
     // ===== Portapapeles =====
-    fun clipboardRead(): String {
-        return try {
+    suspend fun clipboardRead(): String = withContext(Dispatchers.IO) {
+        return@withContext try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = cm.primaryClip?.getItemAt(0)?.text
             if (text.isNullOrBlank()) "El portapapeles está vacío." else "Portapapeles: $text"
@@ -410,9 +415,9 @@ class SystemManager(private val context: Context) {
         }
     }
 
-    fun clipboardWrite(text: String): String {
-        if (text.isBlank()) return "Error: texto vacío para el portapapeles."
-        return try {
+    suspend fun clipboardWrite(text: String): String = withContext(Dispatchers.IO) {
+        if (text.isBlank()) return@withContext "Error: texto vacío para el portapapeles."
+        return@withContext try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("superagent", text))
             "Copiado al portapapeles (${text.length} caracteres)"
@@ -422,11 +427,11 @@ class SystemManager(private val context: Context) {
     }
 
     // ===== Abrir URL / compartir =====
-    fun openUrl(url: String): String {
+    suspend fun openUrl(url: String): String = withContext(Dispatchers.IO) {
         val u = url.trim()
-        if (u.isBlank()) return "Error: URL vacía."
+        if (u.isBlank()) return@withContext "Error: URL vacía."
         val uu = if (u.startsWith("http://") || u.startsWith("https://")) u else "https://$u"
-        return try {
+        return@withContext try {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 data = android.net.Uri.parse(uu)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -438,9 +443,9 @@ class SystemManager(private val context: Context) {
         }
     }
 
-    fun shareText(text: String, title: String = "SuperAgent"): String {
-        if (text.isBlank()) return "Error: nada que compartir."
-        return try {
+    suspend fun shareText(text: String, title: String = "SuperAgent"): String = withContext(Dispatchers.IO) {
+        if (text.isBlank()) return@withContext "Error: nada que compartir."
+        return@withContext try {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
