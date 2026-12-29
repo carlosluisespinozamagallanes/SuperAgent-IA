@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
@@ -38,10 +40,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -412,6 +418,13 @@ fun ChatScreen(
                         fontSize = 11.sp
                     )
                 }
+                IconButton(onClick = {
+                    messages.clear()
+                    chatStore.clear()
+                    aiManager.resetChat()
+                }) {
+                    Icon(Icons.Default.Add, contentDescription = "Nueva conversación", tint = Color.White)
+                }
                 IconButton(onClick = { showSettings = true }) {
                     Icon(Icons.Default.Settings, contentDescription = "Ajustes", tint = Color.White)
                 }
@@ -503,7 +516,9 @@ fun ChatScreen(
                 placeholder = { Text("Pide algo a tu agente…") },
                 shape = RoundedCornerShape(24.dp),
                 maxLines = 4,
-                enabled = !isSending
+                enabled = !isSending,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send(input) })
             )
             Spacer(Modifier.width(8.dp))
             FilledIconButton(
@@ -698,7 +713,7 @@ fun RichText(text: String, fg: Color) {
                 CodeBlock(block)
             } else if (block.content.isNotBlank()) {
                 Text(
-                    text = block.content,
+                    text = parseInlineMarkdown(block.content),
                     color = fg,
                     fontSize = 15.sp,
                     lineHeight = 21.sp
@@ -753,6 +768,46 @@ fun CodeBlock(block: TextBlock) {
                     .horizontalScroll(rememberScrollState())
                     .padding(12.dp)
             )
+        }
+    }
+}
+
+private fun parseInlineMarkdown(text: String): AnnotatedString {
+    return buildAnnotatedString {
+        var i = 0
+        while (i < text.length) {
+            if (text.startsWith("**", i)) {
+                val end = text.indexOf("**", i + 2)
+                if (end > i + 2) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(text.substring(i + 2, end))
+                    }
+                    i = end + 2
+                } else {
+                    append("**")
+                    i += 2
+                }
+            } else if (text[i] == '`') {
+                val end = text.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    withStyle(
+                        SpanStyle(
+                            fontFamily = FontFamily.Monospace,
+                            color = Color(0xFF22D3EE),
+                            background = Color(0xFF0B1220)
+                        )
+                    ) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('`')
+                    i++
+                }
+            } else {
+                append(text[i])
+                i++
+            }
         }
     }
 }
