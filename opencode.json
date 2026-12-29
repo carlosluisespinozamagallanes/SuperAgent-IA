@@ -1,0 +1,55 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "freellmapi/auto",
+  "provider": {
+    "nemotron_srv": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Nemotron 3 Super",
+      "options": {
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "apiKey": "{env:NEMOTRON_API_KEY}"
+      },
+      "models": {
+        "nvidia/nemotron-3.5-super-vl-120b-a12b": {
+          "name": "Nemotron 3 Super 120B A12B",
+          "limit": {
+            "context": 1000000,
+            "output": 32768
+          }
+        }
+      }
+    },
+    "freellmapi": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "FreeLLMAPI (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:3001/v1",
+        "apiKey": "freellmapi-05bed929c01250e100c3e36bfd951a490b27ef3a794e6bfb"
+      },
+      "models": {
+        "auto": {
+          "name": "FreeLLMAPI Auto Router",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        }
+      }
+    }
+  },
+  "agent": {
+    "plan": {
+      "temperature": 1,
+      "top_p": 0.95,
+      "max_tokens": 32000
+    },
+    "build": {
+      "temperature": 1,
+      "top_p": 0.95,
+      "max_tokens": 32000
+    }
+  },
+  "plugins": [
+    "superpowers@git+https://github.com/obra/superpowers.git"
+  ]
+}
