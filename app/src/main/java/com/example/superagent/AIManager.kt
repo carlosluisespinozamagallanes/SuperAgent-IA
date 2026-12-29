@@ -14,7 +14,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class AIManager(apiKey: String, modelName: String, private val systemManager: SystemManager) {
+class AIManager(
+    apiKey: String,
+    modelName: String,
+    private val systemManager: SystemManager,
+    private val memory: UserProfileStore
+) {
 
     // ===== Herramientas de control del dispositivo =====
     private val volumeTool = defineFunction(
@@ -310,6 +315,30 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
         }
     }
 
+    // ===== Herramientas de memoria de usuario =====
+    private val rememberUserFactTool = defineFunction(
+        name = "rememberUserFact",
+        description = "Guarda un dato personal del usuario para recordarlo en futuras conversaciones",
+        arg1 = Schema.str("key", "Clave del dato, por ejemplo 'nombre' o 'ciudad'"),
+        arg2 = Schema.str("value", "Valor del dato, por ejemplo 'Ana' o 'Madrid'")
+    ) { key, value ->
+        withContext(Dispatchers.IO) {
+            memory.setFact(key, value)
+            JSONObject().put("status", "ok").put("message", "Hecho guardado: $key = $value")
+        }
+    }
+
+    private val recallUserFactTool = defineFunction(
+        name = "recallUserFact",
+        description = "Recupera un dato personal previamente guardado del usuario",
+        arg1 = Schema.str("key", "Clave del dato a recuperar")
+    ) { key ->
+        withContext(Dispatchers.IO) {
+            val valor = memory.getFact(key)
+            JSONObject().put("status", "ok").put("key", key).put("value", valor).put("message", if (valor.isNotBlank()) "$key = $valor" else "No tengo registrado ningún dato para '$key'")
+        }
+    }
+
     private val model = GenerativeModel(
         modelName = modelName,
         apiKey = apiKey,
@@ -341,34 +370,15 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
                     clipboardReadTool,
                     clipboardWriteTool,
                     openUrlTool,
-                    shareTextTool
+                    shareTextTool,
+                    rememberUserFactTool,
+                    recallUserFactTool
                 )
             )
         ),
         systemInstruction = content {
             text(
-                "Eres SuperAgent, un agente autónomo de Android con 26 herramientas: control del dispositivo " +
-                    "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
-                    "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
-                    "listar directorios, leer y escribir archivos), internet (búsqueda web, leer URLs, perfil de " +
-                    "GitHub y buscar repositorios de GitHub), Gmail (leer correos recientes y enviar correos) y " +
-                    "sistema (portapapeles: leer/escribir; abrir URLs en el navegador; compartir texto). " +
-                    "IMPORTANTE: cuando el usuario pida revisar Gmail, buscar información, escribir un archivo, " +
-                    "copiar al portapapeles, abrir un enlace o cualquier acción real del dispositivo, invoca la " +
-                    "herramienta correspondiente en lugar de solo describir qué podrías hacer. " +
-                    "Si el usuario pide revisar su Gmail o enviar un correo, usa readGmail o sendEmail. Si Gmail no " +
-                    "está configurado, indícale que abra Ajustes (⚙️) y agregue su correo y una contraseña de " +
-                    "aplicación de Google (myaccount.google.com/apppasswords con verificación en 2 pasos), o abre " +
-                    "la app de Gmail con openApp (com.google.android.gm). " +
-                    "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
-                    "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
-                    "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +
-                    "Si el mensaje del usuario comienza con [MODO TAREA], estás en modo de tarea autónoma: planifica, " +
-                    "ejecuta y encadena todas las herramientas necesarias (hasta 25 pasos), verifica los resultados, " +
-                    "corrige errores y no te detengas hasta completar la tarea por completo o hasta que sea imposible. " +
-                    "Nunca inventes resultados: si una herramienta falla, informa el error real y propón alternativa. " +
-                    "Responde siempre en español, sé claro, directo y útil. " +
-                    "Cuando escribas código, usa bloques con ```lenguaje y escribe código limpio y completo."
+                buildSystemInstruction()
             )
         }
     )
@@ -381,5 +391,39 @@ class AIManager(apiKey: String, modelName: String, private val systemManager: Sy
 
     fun resetChat() {
         chat = model.startChat()
+    }
+
+    private fun buildSystemInstruction(): String {
+        val name = memory.getUserName().ifBlank { "el usuario" }
+        val facts = memory.getPreferences().joinToString(", ") { "$it.key=$it.value" }
+        val tareas = memory.getCompletedTasks().take(5).joinToString("; ")
+        return "Eres SuperAgent, un agente autónomo de Android con 28 herramientas: control del dispositivo " +
+            "(volumen, brillo, estado, abrir/listar/desinstalar apps, WiFi, capturas), terminal " +
+            "(comandos Shizuku/adb shell, comandos Termux, clonar repos, descargar archivos, instalar APKs, " +
+            "listar directorios, leer y escribir archivos), internet (búsqueda web, leer URLs, perfil de " +
+            "GitHub y buscar repositorios de GitHub), Gmail (leer correos recientes y enviar correos) y " +
+            "sistema (portapapeles: leer/escribir; abrir URLs en el navegador; compartir texto), memoria " +
+            "(recordar y recuperar datos del usuario). " +
+            "MEMORIA DEL USUARIO: el usuario se llama $name. ${if (facts.isNotBlank()) "Datos conocidos: $facts. " else ""} " +
+            "${if (tareas.isNotBlank()) "Tareas completadas antes: $tareas. " else ""} " +
+            "Usa esta información para personalizar las respuestas sin repetir preguntas. " +
+            "IMPORTANTE: cuando el usuario pida revisar Gmail, buscar información, escribir un archivo, " +
+            "copiar al portapapeles, abrir un enlace o cualquier acción real del dispositivo, invoca la " +
+            "herramienta correspondiente en lugar de solo describir qué podrías hacer. " +
+            "Si el usuario te cuenta datos personales (nombre, ciudad, trabajo, preferencias), invoca rememberUserFact para guardarlos. " +
+            "Si necesitas algo que el usuario te dijo antes, invoca recallUserFact. " +
+            "Si el usuario pide revisar su Gmail o enviar un correo, usa readGmail o sendEmail. Si Gmail no " +
+            "está configurado, indícale que abra Ajustes (⚙️) y agregue su correo y una contraseña de " +
+            "aplicación de Google (myaccount.google.com/apppasswords con verificación en 2 pasos), o abre " +
+            "la app de Gmail con openApp (com.google.android.gm). " +
+            "Trabajas en varios pasos: cuando recibas el resultado de una herramienta, decides si necesitas " +
+            "otra herramienta para completar la tarea; si ya terminaste, explicas el resultado al usuario. " +
+            "Puedes encadenar varias herramientas. El usuario confirma cada acción antes de ejecutarse. " +
+            "Si el mensaje del usuario comienza con [MODO TAREA], estás en modo de tarea autónoma: planifica, " +
+            "ejecuta y encadena todas las herramientas necesarias (hasta 25 pasos), verifica los resultados, " +
+            "corrige errores y no te detengas hasta completar la tarea por completo o hasta que sea imposible. " +
+            "Nunca inventes resultados: si una herramienta falla, informa el error real y propón alternativa. " +
+            "Responde siempre en español, sé claro, directo y útil. " +
+            "Cuando escribas código, usa bloques con ```lenguaje y escribe código limpio y completo."
     }
 }
