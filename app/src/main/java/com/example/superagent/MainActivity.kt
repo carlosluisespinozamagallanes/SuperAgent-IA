@@ -540,15 +540,46 @@ fun ChatScreen(
                 showConfirm = false
                 pendingCall = null
                 scope.launch {
-                    val result = executeCall(call, systemManager)
-                    aiManager.resetChat()
-                    messages.add(
-                        ChatMessage(
-                            System.nanoTime(),
-                            MessageRole.TOOL,
-                            "⚡ ${toolLabel(call.name)} → $result"
+                    isSending = true
+                    try {
+                        val result = executeCall(call, systemManager)
+                        aiManager.resetChat()
+                        messages.add(
+                            ChatMessage(
+                                System.nanoTime(),
+                                MessageRole.TOOL,
+                                "⚡ ${toolLabel(call.name)} → $result"
+                            )
                         )
-                    )
+                        // La IA explica el resultado de la herramienta
+                        val followUp = "El usuario confirmó la acción '${call.name}' con argumentos ${call.args}. " +
+                            "El resultado fue: $result. " +
+                            "Confírmale brevemente en español qué se hizo y el resultado."
+                        var idx = -1
+                        val b = StringBuilder()
+                        aiManager.stream(followUp).collect { chunk ->
+                            val piece = chunk.text
+                            if (!piece.isNullOrEmpty()) {
+                                b.append(piece)
+                                if (idx < 0) {
+                                    messages.add(
+                                        ChatMessage(
+                                            System.nanoTime(),
+                                            MessageRole.ASSISTANT,
+                                            b.toString()
+                                        )
+                                    )
+                                    idx = messages.lastIndex
+                                } else {
+                                    messages[idx] = messages[idx].copy(text = b.toString())
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        // El resultado de la herramienta ya quedó visible
+                    } finally {
+                        isSending = false
+                    }
                 }
             },
             onDismiss = {
