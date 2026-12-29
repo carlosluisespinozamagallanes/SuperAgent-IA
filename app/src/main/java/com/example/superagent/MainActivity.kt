@@ -10,7 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.google.ai.client.generativeai.type.FunctionCall
+import com.google.ai.client.generativeai.type.FunctionCallPart
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -26,14 +26,14 @@ class MainActivity : ComponentActivity() {
             var input by remember { mutableStateOf("") }
             val messages = remember { mutableStateListOf<Pair<String, String>>() }
             val scope = rememberCoroutineScope()
-            
+
             // Estado para confirmación
             var showDialog by remember { mutableStateOf(false) }
-            var pendingCall by remember { mutableStateOf<FunctionCall?>(null) }
+            var pendingCall by remember { mutableStateOf<FunctionCallPart?>(null) }
 
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Text("SuperAgent IA", style = MaterialTheme.typography.headlineMedium)
-                
+
                 LazyColumn(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
                     items(messages) { msg ->
                         Text("${msg.first}: ${msg.second}", modifier = Modifier.padding(4.dp))
@@ -52,8 +52,9 @@ class MainActivity : ComponentActivity() {
                         input = ""
                         scope.launch {
                             val response = aiManager.ask(userText)
-                            if (response.functionCalls.isNotEmpty()) {
-                                pendingCall = response.functionCalls[0]
+                            val call = response.functionCall
+                            if (call != null) {
+                                pendingCall = call
                                 showDialog = true
                             } else {
                                 messages.add("IA" to (response.text ?: "No tengo nada que decir."))
@@ -83,11 +84,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun executeCall(call: FunctionCall) {
-        when(call.name) {
-            "setVolume" -> systemManager.setVolume(call.args["level"].toString().toInt())
-            "gitClone" -> systemManager.gitClone(call.args["repoUrl"].toString(), call.args["dest"].toString())
-            "installApp" -> systemManager.installApp(call.args["apkPath"].toString())
+    private fun executeCall(call: FunctionCallPart) {
+        when (call.name) {
+            "setVolume" -> systemManager.setVolume(call.args["level"]?.toIntOrNull() ?: 50)
+            "gitClone" -> systemManager.gitClone(
+                call.args["repoUrl"] ?: "",
+                call.args["dest"] ?: "repo"
+            )
+            "installApp" -> systemManager.installApp(call.args["apkPath"] ?: "")
         }
     }
 }

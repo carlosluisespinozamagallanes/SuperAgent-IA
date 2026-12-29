@@ -2,22 +2,21 @@ package com.example.superagent
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import dev.rikka.shizuku.Shizuku
-import java.io.OutputStream
-import java.nio.charset.Charset
 
 class SystemManager(private val context: Context) {
 
     fun isShizukuReady(): Boolean {
         return try {
-            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         } catch (e: Exception) {
             false
         }
     }
 
-    // Cambiar volumen vía Shizuku o API estándar
+    // Cambiar volumen vía API estándar (no requiere Shizuku)
     fun setVolume(level: Int) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -28,7 +27,7 @@ class SystemManager(private val context: Context) {
     // Ejecutar comando en Shizuku (adb shell)
     fun runShellCommand(command: String): String {
         if (!isShizukuReady()) return "Error: Shizuku no está listo o no tiene permisos."
-        
+
         return try {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
             val output = process.inputStream.bufferedReader().readText()
@@ -37,6 +36,15 @@ class SystemManager(private val context: Context) {
         } catch (e: Exception) {
             "Error ejecutando comando: ${e.message}"
         }
+    }
+
+    // Enviar comando a Termux
+    fun sendToTermux(command: String) {
+        val intent = Intent("com.termux.RUN_COMMAND")
+        intent.setClassName("com.termux", "com.termux.app.RunCommandService")
+        intent.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+        intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", command))
+        context.startService(intent)
     }
 
     // Nueva capacidad: Clonar repositorios
@@ -55,4 +63,4 @@ class SystemManager(private val context: Context) {
     fun installApp(apkPath: String): String {
         return runShellCommand("pm install -r $apkPath")
     }
-
+}
