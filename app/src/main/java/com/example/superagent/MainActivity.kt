@@ -290,7 +290,7 @@ fun ChatScreen(
                 Column(Modifier.weight(1f)) {
                     Text("SuperAgent IA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
-                        "Gemini 2.5 Flash · Shizuku + Termux",
+                        "Gemini 3.5 Flash Lite · Shizuku + Termux",
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 11.sp
                     )

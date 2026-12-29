@@ -70,7 +70,7 @@ class AIManager(apiKey: String) {
     ) { packageName -> JSONObject().put("status", "ok").put("packageName", packageName) }
 
     private val model = GenerativeModel(
-        modelName = "gemini-2.5-flash",
+        modelName = "gemini-3.5-flash-lite",
         apiKey = apiKey,
         tools = listOf(
             Tool(
