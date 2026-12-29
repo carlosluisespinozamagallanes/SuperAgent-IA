@@ -18,7 +18,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk SuperAgent-IA-v1.0.apk
-          gh release create "v1.0.${{ github.run_number }}" SuperAgent-IA-v1.0.apk \
-            --title "SuperAgent IA v1.0 (${{ github.run_number }})" \
-            --notes "versionCode: 1 | versionName: 1.0 | Commit: ${{ github.sha }}"
+          VERSION_CODE=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | grep -oE '[0-9]+')
+          VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | grep -oE '"[^"]+"' | tr -d '"')
+          cp app/build/outputs/apk/debug/app-debug.apk "SuperAgent-IA-v${VERSION_NAME}.apk"
+          gh release create "v${VERSION_NAME}.${GITHUB_RUN_NUMBER}" "SuperAgent-IA-v${VERSION_NAME}.apk" \
+            --title "SuperAgent IA v${VERSION_NAME} (${GITHUB_RUN_NUMBER})" \
+            --notes "versionCode: ${VERSION_CODE} | versionName: ${VERSION_NAME} | Commit: ${GITHUB_SHA}"
