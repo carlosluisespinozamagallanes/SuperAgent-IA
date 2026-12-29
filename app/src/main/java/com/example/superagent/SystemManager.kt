@@ -509,4 +509,71 @@ class SystemManager(private val context: Context) {
             "Error mostrando notificación: ${e.message ?: "fallo desconocido"}"
         }
     }
+
+    // Verifica que el volumen real coincida con el objetivo (post-check)
+    suspend fun verifyVolume(targetPct: Int): String = withContext(Dispatchers.IO) {
+        val safe = targetPct.coerceIn(0, 100)
+        return@withContext try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val curVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val realPct = if (maxVolume > 0) curVolume * 100 / maxVolume else 0
+            val diff = kotlin.math.abs(realPct - safe)
+            if (diff <= 5) {
+                "Verificación de volumen OK: real $realPct% vs objetivo $safe% (desviación $diff%)"
+            } else {
+                "Verificación de volumen FALLÓ: real $realPct% vs objetivo $safe% (desviación $diff%)"
+            }
+        } catch (e: Exception) {
+            "Error verificando volumen: ${e.message ?: "fallo desconocido"}"
+        }
+    }
+
+    // Verifica que un archivo fue escrito con el contenido esperado (post-check)
+    suspend fun verifyFileWritten(path: String, expectedContent: String): String = withContext(Dispatchers.IO) {
+        val p = path.trim().replace("'", "")
+        if (p.isBlank()) return@withContext "Error: ruta vacía para verificar archivo."
+        return@withContext try {
+            val out = runShellCommand("cat '$p' 2>&1")
+            if (out.startsWith("Error")) {
+                "Verificación de archivo FALLÓ: no se pudo leer '$p': $out"
+            } else if (out.contains(expectedContent)) {
+                "Verificación de archivo OK: '$p' contiene el contenido esperado."
+            } else {
+                "Verificación de archivo FALLÓ: '$p' no coincide con el contenido esperado.\n" +
+                    "Esperado: $expectedContent\n" +
+                    "Obtenido: ${out.take(500)}"
+            }
+        } catch (e: Exception) {
+            "Error verificando archivo: ${e.message ?: "fallo desconocido"}"
+        }
+    }
+
+    // Verifica que el estado real de WiFi coincida con el esperado (post-check)
+    suspend fun verifyWifi(enabled: Boolean): String = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val out = runShellCommand("settings get global wifi_on 2>&1")
+            val realEnabled = out.trim() == "1"
+            if (realEnabled == enabled) {
+                "Verificación de WiFi OK: WiFi está ${if (enabled) "activado" else "desactivado"}."
+            } else {
+                "Verificación de WiFi FALLÓ: se esperaba ${if (enabled) "activado" else "desactivado"} pero el estado real es ${if (realEnabled) "activado" else "desactivado"}."
+            }
+        } catch (e: Exception) {
+            // Fallback a ConnectivityManager
+            try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val network = cm.activeNetwork
+                val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+                val wifiReal = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                if (wifiReal == enabled) {
+                    "Verificación de WiFi OK (red activa): WiFi está ${if (enabled) "activado" else "desactivado"}."
+                } else {
+                    "Verificación de WiFi FALLÓ (red activa): se esperaba ${if (enabled) "activado" else "desactivado"} pero el estado real es ${if (wifiReal) "activado" else "desactivado"}."
+                }
+            } catch (e2: Exception) {
+                "Error verificando WiFi: ${e.message ?: "fallo desconocido"}"
+            }
+        }
+    }
 }

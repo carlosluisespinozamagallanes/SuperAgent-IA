@@ -1381,6 +1381,28 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
         }
     }
 
+    private suspend fun executeAndVerify(call: FunctionCallPart, systemManager: SystemManager): String =
+        withContext(Dispatchers.IO) {
+            val result = executeCall(call, systemManager)
+            val verification = when (call.name) {
+                "setVolume" -> {
+                    val target = call.args["level"]?.toIntOrNull() ?: 50
+                    systemManager.verifyVolume(target)
+                }
+                "writeFile" -> {
+                    val path = call.args["path"].orEmpty()
+                    val content = call.args["content"].orEmpty()
+                    systemManager.verifyFileWritten(path, content)
+                }
+                "setWifi" -> {
+                    val enabled = (call.args["enabled"]?.toIntOrNull() ?: 0) != 0
+                    systemManager.verifyWifi(enabled)
+                }
+                else -> "Verificación automática no disponible para ${call.name}."
+            }
+            "$result\n$verification"
+        }
+
     private const val MAX_REFINEMENT_ATTEMPTS = 3
 
     /// Envuelve executeCall con auto-refinamiento. Si la herramienta falla,
@@ -1395,7 +1417,7 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
         attempt: Int
     ): String {
         return try {
-            executeCall(call, systemManager)
+            executeAndVerify(call, systemManager)
         } catch (e: Exception) {
             if (attempt >= MAX_REFINEMENT_ATTEMPTS) {
                 throw e
