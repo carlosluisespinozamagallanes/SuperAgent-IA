@@ -743,8 +743,7 @@ fun ChatScreen(
                         callMutex.unlock()
                     }
                 }
-            }
-        },
+            },
             onDismiss = {
                 showConfirm = false
                 pendingCall = null
