@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.google.ai.client.generativeai.type.FunctionCallPart
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Mutex
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
