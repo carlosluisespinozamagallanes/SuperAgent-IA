@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.superagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "3.4"
+        versionCode = 14
+        versionName = "3.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -79,4 +79,6 @@ dependencies {
     // Gmail IMAP/SMTP
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    // Seguridad: encriptado de credenciales con Android Keystore
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }

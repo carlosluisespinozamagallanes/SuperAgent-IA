@@ -1,14 +1,17 @@
 package com.example.superagent
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class ApiKeyStore(context: Context) {
     private val prefs = context.getSharedPreferences("superagent_prefs", Context.MODE_PRIVATE)
+    private val secureStore = SecureStore(context)
 
-    fun getApiKey(): String = prefs.getString("gemini_api_key", "").orEmpty()
+    fun getApiKey(): String = secureStore.getGeminiApiKey()
 
     fun setApiKey(key: String) {
-        prefs.edit().putString("gemini_api_key", key.trim()).apply()
+        secureStore.setGeminiApiKey(key.trim())
     }
 
     fun getModel(): String {
@@ -26,10 +29,10 @@ class ApiKeyStore(context: Context) {
         prefs.edit().putString("gmail_email", email.trim()).apply()
     }
 
-    fun getGmailPassword(): String = prefs.getString("gmail_app_password", "").orEmpty()
+    fun getGmailPassword(): String = secureStore.getGmailAppPassword()
 
     fun setGmailPassword(password: String) {
-        prefs.edit().putString("gmail_app_password", password.replace(" ", "").trim()).apply()
+        secureStore.setGmailAppPassword(password.replace(" ", "").trim())
     }
 
     companion object {
