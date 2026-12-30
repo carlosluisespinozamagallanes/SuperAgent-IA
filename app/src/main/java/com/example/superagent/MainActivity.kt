@@ -1534,4 +1534,3 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
         }
         return FunctionCallPart(name = action.toolName, args = args)
     }
-}
