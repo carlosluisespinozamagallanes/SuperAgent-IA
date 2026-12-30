@@ -25,12 +25,13 @@ class SecureStore(private val context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs: EncryptedSharedPreferences by lazy {
+    private lateinit var prefs: EncryptedSharedPreferences
+
+    init {
         val masterKeyAlias = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
-
-        EncryptedSharedPreferences.create(
+        prefs = EncryptedSharedPreferences.create(
             appContext,
             PREFS_FILE_NAME,
             masterKeyAlias,
