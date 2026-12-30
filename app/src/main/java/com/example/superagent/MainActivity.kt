@@ -58,6 +58,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.ai.client.generativeai.type.FunctionCall
 import com.google.ai.client.generativeai.type.FunctionCallPart
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private const val MAX_CHAIN_STEPS = 8
 private const val MAX_TASK_STEPS = 25
@@ -300,11 +302,13 @@ fun ChatScreen(
     gmailPassword: String,
     chatStore: ChatStore,
     systemManager: SystemManager,
+    pendingActionsStore: PendingActionsStore,
     onSaveSettings: (String, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
 
     val memory = UserProfileStore(context)
+    val pendingActionsStore = PendingActionsStore(context)
     val aiManager = remember(apiKey, modelName, systemManager, memory) { AIManager(apiKey, modelName, systemManager, memory) }
     val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(chatStore.load()) } }
     var input by remember { mutableStateOf("") }
@@ -320,6 +324,31 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val callMutex = remember { Mutex() }
+
+    // Drenar cola de acciones offline al iniciar la app
+    LaunchedEffect(Unit) {
+        scope.launch {
+            delay(3000) // Esperar a que Shizuku esté listo
+            val actions = pendingActionsStore.loadAll()
+            for (action in actions) {
+                val backoffMs = (2L shl action.retries) * 1000L
+                val pendingMs = backoffMs - (System.currentTimeMillis() - action.createdAt)
+                if (pendingMs > 0) delay(pendingMs.coerceAtLeast(0L))
+                try {
+                    val call = reconstructFunctionCall(action)
+                    if (call != null) {
+                        executeAndVerify(call, systemManager)
+                        pendingActionsStore.remove(action.id)
+                    }
+                } catch (e: Exception) {
+                    pendingActionsStore.incrementRetries(action.id)
+                    if (action.retries + 1 >= 5) {
+                        pendingActionsStore.remove(action.id)
+                    }
+                }
+            }
+        }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1420,6 +1449,21 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             executeAndVerify(call, systemManager)
         } catch (e: Exception) {
             if (attempt >= MAX_REFINEMENT_ATTEMPTS) {
+                // Encolar para reintento offline antes de propagar el error
+                try {
+                    val argsJson = JSONObject(call.args).toString()
+                    pendingActionsStore.add(
+                        PendingActionsStore.PendingAction(
+                            id = "${System.currentTimeMillis()}-${call.name}",
+                            toolName = call.name,
+                            argsJson = argsJson,
+                            createdAt = System.currentTimeMillis(),
+                            retries = 0
+                        )
+                    )
+                } catch (_: Exception) {
+                    // No bloquear si falla el encolado
+                }
                 throw e
             }
             val delayMillis = 1000L * (1 shl (attempt - 1))
@@ -1474,3 +1518,21 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             "\n" +
             "Responde en español invocando la función corregida, o explicando la imposibilidad."
     }
+
+    /// Reconstruye un FunctionCallPart desde una acción pendiente guardada.
+    private fun reconstructFunctionCall(action: PendingActionsStore.PendingAction): FunctionCallPart? {
+        val args: Map<String, String> = try {
+            val o = JSONObject(action.argsJson)
+            val keys = o.keys()
+            val map = mutableMapOf<String, String>()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = o.optString(k, "")
+            }
+            map
+        } catch (e: Exception) {
+            return null
+        }
+        return FunctionCallPart(FunctionCall(name = action.toolName, args = args))
+    }
+}
