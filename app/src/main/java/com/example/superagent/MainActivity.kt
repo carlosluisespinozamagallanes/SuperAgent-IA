@@ -58,7 +58,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.ai.client.generativeai.type.FunctionCall
 import com.google.ai.client.generativeai.type.FunctionCallPart
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
@@ -302,7 +301,6 @@ fun ChatScreen(
     gmailPassword: String,
     chatStore: ChatStore,
     systemManager: SystemManager,
-    pendingActionsStore: PendingActionsStore,
     onSaveSettings: (String, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
@@ -720,7 +718,7 @@ fun ChatScreen(
                     try {
                         isSending = true
                         try {
-                            val result = executeCallWithRefinement(callToExecute, systemManager, aiManager, lastUserRequest, chainLog, attempt = 1)
+                            val result = executeCallWithRefinement(callToExecute, systemManager, pendingActionsStore, aiManager, lastUserRequest, chainLog, attempt = 1)
                             messages.add(
                                 ChatMessage(
                                     System.nanoTime(),
@@ -1440,6 +1438,7 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
     private suspend fun executeCallWithRefinement(
         call: FunctionCallPart,
         systemManager: SystemManager,
+        pendingActionsStore: PendingActionsStore,
         aiManager: AIManager,
         lastUserRequest: String,
         chainLog: String,
@@ -1474,7 +1473,7 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
             val correctedCall = requestCorrectionCall(correctionPrompt, aiManager)
 
             if (correctedCall != null) {
-                return executeCallWithRefinement(correctedCall, systemManager, aiManager, lastUserRequest, chainLog, attempt + 1)
+                return executeCallWithRefinement(correctedCall, systemManager, pendingActionsStore, aiManager, lastUserRequest, chainLog, attempt + 1)
             }
             throw e
         }
@@ -1533,6 +1532,6 @@ private suspend fun executeCall(call: FunctionCallPart, systemManager: SystemMan
         } catch (e: Exception) {
             return null
         }
-        return FunctionCallPart(FunctionCall(name = action.toolName, args = args))
+        return FunctionCallPart(name = action.toolName, args = args)
     }
 }

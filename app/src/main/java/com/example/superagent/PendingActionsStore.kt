@@ -5,15 +5,15 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val PREFS_NAME = "superagent_pending_actions"
+private const val KEY_ACTIONS = "pending_actions_list"
+
 /**
  * Cola persistente de acciones offline.
  * Si Shizuku no está listo o falla una herramienta, la acción se guarda en SharedPreferences
  * y se reintenta cuando el dispositivo esté disponible (al reanudar la app o al marcar Shizuku listo).
  */
 class PendingActionsStore(context: Context) {
-
-    private const val PREFS_NAME = "superagent_pending_actions"
-    private const val KEY_ACTIONS = "pending_actions_list"
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
