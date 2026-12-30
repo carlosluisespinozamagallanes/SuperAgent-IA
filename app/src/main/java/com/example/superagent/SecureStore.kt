@@ -25,7 +25,7 @@ class SecureStore(private val context: Context) {
 
     private val appContext = context.applicationContext
 
-    private lateinit var prefs: EncryptedSharedPreferences
+    private lateinit var prefs: SharedPreferences
 
     init {
         val masterKeyAlias = MasterKey.Builder(appContext)
