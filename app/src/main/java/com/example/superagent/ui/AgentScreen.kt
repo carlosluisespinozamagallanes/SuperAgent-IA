@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,7 +49,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +71,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.example.superagent.R
 import com.example.superagent.SuperAgentTheme
@@ -90,7 +89,7 @@ fun AgentScreen() {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var messages by remember { mutableStateListOf<AgentMessage>() }
+    var messages by remember { mutableStateOf(listOf<AgentMessage>()) }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var showGmailDialog by remember { mutableStateOf(false) }
@@ -100,22 +99,26 @@ fun AgentScreen() {
     val shizukuReady by remember { mutableStateOf(ShizukuExecutor.isInstalled(context)) }
     val gmailConfigured by remember { mutableStateOf(GmailBridge.isConfigured()) }
 
+    fun addMessage(text: String, isError: Boolean = false) {
+        messages = messages + listOf(AgentMessage(System.nanoTime(), Role.ASSISTANT, text, isError))
+    }
+
     fun sendUser(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || isSending) return
-        messages.add(AgentMessage(System.nanoTime(), Role.USER, clean))
+        messages = messages + listOf(AgentMessage(System.nanoTime(), Role.USER, clean))
         input = ""
         isSending = true
         scope.launch {
             try {
                 val result = ToolRouter.route(clean, context)
-                messages.add(AgentMessage(
+                messages = messages + listOf(AgentMessage(
                     System.nanoTime(), Role.TOOL, renderResult(result),
-                    isError = !result.success, toolResult = result
+                    isError = !result.success
                 ))
             } catch (e: Exception) {
-                messages.add(AgentMessage(System.nanoTime(), Role.TOOL,
-                    "\u2757 Error ejecutando: ${e.message ?: e::class.simpleName}", isError = true))
+                messages = messages + listOf(AgentMessage(System.nanoTime(), Role.TOOL,
+                    "\u2757 Error ejecutando: ${e.message ?: e::class.simpleName}", true))
             } finally {
                 isSending = false
             }
@@ -131,7 +134,7 @@ fun AgentScreen() {
                     actions = {
                         IconButton(onClick = { showGmailDialog = true }) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
+                                imageVector = Icons.Default.Settings,
                                 contentDescription = stringResource(R.string.btn_guardar)
                             )
                         }
@@ -209,7 +212,7 @@ fun AgentScreen() {
                         contentPadding = PaddingValues(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(items = messages, key = { msg -> msg.id }) { msg ->
+                        items(items = messages, key = { it.id }) { msg ->
                             AgentBubble(msg)
                         }
                         if (isSending) {
@@ -380,7 +383,7 @@ private fun AgentBubble(msg: AgentMessage) {
                 bottomStart = if (isUser) 18.dp else 4.dp,
                 bottomEnd = if (isUser) 4.dp else 18.dp
             ),
-            modifier = Modifier.widthIn(max = 340.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 if (isTool && msg.toolResult != null) {
