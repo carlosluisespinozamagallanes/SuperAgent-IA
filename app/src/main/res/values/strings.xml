@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ShizukuTermux Agent</string>
+    <string name="status_termux">Termux</string>
+    <string name="status_shizuku">Shizuku</string>
+    <string name="status_gmail">Gmail</string>
+    <string name="state_configurado">Configurado</string>
+    <string name="state_no_configurado">No configurado</string>
+    <string name="hint_token">OAuth Bearer Token de Gmail</string>
+    <string name="btn_guardar">Guardar</string>
+    <string name="btn_cancelar">Cancelar</string>
+    <string name="chip_crear_archivo">Crear archivo</string>
+    <string name="chip_leer_archivo">Leer archivo</string>
+    <string name="chip_listar_archivos">Listar archivos</string>
+    <string name="chip_ver_gmail">Ver mi Gmail</string>
+    <string name="chip_shell">Shell sh</string>
+    <string name="hint_comando">Escribí un comando (ej. crear archivo /sdcard/prueba.txt)</string>
+    <string name="btn_enviar">Enviar</string>
+    <string name="postcheck_ok">Post-check: existe</string>
+    <string name="postcheck_no_existe">Post-check: no existe</string>
+    <string name="gmail_no_token">No hay token de Gmail configurado. Abrí Ajustes e ingresá tu OAuth Bearer Token.</string>
+    <string name="error_comando_no_reconocido">Comando no reconocido. Usá: crear archivo &lt;ruta&gt;, leer archivo &lt;ruta&gt;, listar archivos, ver mi gmail, sh &lt;comando&gt;.</string>
+</resources>
