@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
+private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+private const val KEY_GMAIL_APP_PASSWORD = "gmail_app_password"
+private const val PREFS_FILE_NAME = "superagent_secure_prefs"
+
 /**
  * Almacén de credenciales cifrado usando Android Keystore a través de [EncryptedSharedPreferences].
  *
@@ -17,12 +21,7 @@ import androidx.security.crypto.MasterKey
  * criptográfica. La primera llamada bloquea brevemente; llama a los getters/setters desde
  * un hilo de fondo (p. ej. `withContext(Dispatchers.IO)` en el ViewModel).
  */
-class SecureStore(
-    private val context: Context,
-    private val fileName: String = "superagent_secure_prefs"
-) {
-    private const val KEY_GEMINI_API_KEY = "gemini_api_key"
-    private const val KEY_GMAIL_APP_PASSWORD = "gmail_app_password"
+class SecureStore(private val context: Context) {
 
     private val appContext = context.applicationContext
 
@@ -33,7 +32,7 @@ class SecureStore(
 
         EncryptedSharedPreferences.create(
             appContext,
-            fileName,
+            PREFS_FILE_NAME,
             masterKeyAlias,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM

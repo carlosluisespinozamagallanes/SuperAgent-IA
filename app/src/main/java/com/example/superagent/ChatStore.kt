@@ -4,6 +4,15 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class MessageRole { USER, ASSISTANT, TOOL }
+
+data class ChatMessage(
+    val id: Long,
+    val role: MessageRole,
+    val text: String,
+    val isError: Boolean = false
+)
+
 class ChatStore(context: Context) {
     private val prefs = context.getSharedPreferences("superagent_prefs", Context.MODE_PRIVATE)
 
